@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head><title>Test</title></head>
+<body>
+<h1>Test Page</h1>
+<div id="result">Loading...</div>
+<script>
+const API_URL = 'http://localhost:8000/api';
+async function test() {
+    try {
+        const res = await fetch(API_URL + '/admin/orders');
+        const data = await res.json();
+        document.getElementById('result').textContent = 'Orders: ' + data.length;
+        console.log('Data:', data);
+    } catch (err) {
+        document.getElementById('result').textContent = 'Error: ' + err.message;
+        console.error('Error:', err);
+    }
+}
+test();
+</script>
+</body>
+</html>
