@@ -6,6 +6,7 @@ import '../../../../shared/services/api_service.dart';
 import '../../../../shared/services/location_service.dart';
 import '../../../../shared/services/storage_service.dart';
 import '../../../../shared/services/database_helper.dart';
+import '../../data/models/work_plan_model.dart';
 
 class OrderProvider with ChangeNotifier {
   final ApiService _apiService;
@@ -17,6 +18,7 @@ class OrderProvider with ChangeNotifier {
   bool _isLoading = false;
   String? _error;
   final List<String> _processedOrderIds = []; // Для отслеживания уже показанных уведомлений
+  CourierWorkPlan? _workPlan;
 
   // Callback для показа уведомлений о новых заказах
   Function(Order)? onNewOrderAssigned;
@@ -32,6 +34,7 @@ class OrderProvider with ChangeNotifier {
   List<Order> get orders => _orders;
   bool get isLoading => _isLoading;
   String? get error => _error;
+  CourierWorkPlan? get workPlan => _workPlan;
 
   List<Order> get activeOrders => _orders.where((order) {
         return order.status != OrderStatus.delivered &&
@@ -87,6 +90,9 @@ class OrderProvider with ChangeNotifier {
         }).toList();
 
         debugPrint('Loaded ${_orders.length} orders from API');
+
+        // Загружаем план работы курьера
+        await loadWorkPlan(courierId);
       }
     } catch (e) {
       _error = 'Ошибка загрузки заказов: $e';
@@ -94,6 +100,40 @@ class OrderProvider with ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Загрузить план работы курьера
+  Future<void> loadWorkPlan(String courierId) async {
+    try {
+      final response = await _apiService.get('/couriers/$courierId/work-plan');
+
+      if (response.statusCode == 200) {
+        _workPlan = CourierWorkPlan.fromJson(response.data as Map<String, dynamic>);
+        debugPrint('Loaded work plan with ${_workPlan?.totalStops ?? 0} stops');
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Failed to load work plan: $e');
+      // Не показываем ошибку пользователю, просто логируем
+    }
+  }
+
+  /// Обновить план работы (после принятия заказа)
+  Future<void> refreshWorkPlan(String courierId) async {
+    try {
+      final response = await _apiService.post(
+        '/couriers/$courierId/work-plan/regenerate',
+        data: {},
+      );
+
+      if (response.statusCode == 200) {
+        _workPlan = CourierWorkPlan.fromJson(response.data as Map<String, dynamic>);
+        debugPrint('Refreshed work plan with ${_workPlan?.totalStops ?? 0} stops');
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Failed to refresh work plan: $e');
     }
   }
 

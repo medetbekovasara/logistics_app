@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../domain/entities/order.dart';
 import '../../domain/entities/order_status.dart';
 import '../providers/order_provider.dart';
 import 'package:intl/intl.dart';
+import 'navigation_page.dart';
 
 class OrderDetailPage extends StatefulWidget {
   final Order order;
@@ -114,14 +114,24 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _openMaps(
-                  widget.order.pickupLocation.latitude,
-                  widget.order.pickupLocation.longitude,
-                  widget.order.pickupAddress,
-                ),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => NavigationPage(
+                        order: widget.order,
+                        isPickup: true,
+                      ),
+                    ),
+                  );
+                },
                 icon: const Icon(Icons.navigation),
-                label: const Text('Построить маршрут'),
+                label: const Text('Начать навигацию к забору'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
               ),
             ),
           ],
@@ -162,14 +172,24 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _openMaps(
-                  widget.order.dropoffLocation.latitude,
-                  widget.order.dropoffLocation.longitude,
-                  widget.order.dropoffAddress,
-                ),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => NavigationPage(
+                        order: widget.order,
+                        isPickup: false,
+                      ),
+                    ),
+                  );
+                },
                 icon: const Icon(Icons.navigation),
-                label: const Text('Построить маршрут'),
+                label: const Text('Начать навигацию к доставке'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
               ),
             ),
           ],
@@ -338,9 +358,21 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
 
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Заказ отмечен как забранный')),
+        const SnackBar(content: Text('Заказ отмечен как забранный. Начинаем навигацию к доставке...')),
       );
+
+      // Закрываем текущую страницу
       Navigator.pop(context);
+
+      // Автоматически открываем навигацию к доставке
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => NavigationPage(
+            order: widget.order,
+            isPickup: false,
+          ),
+        ),
+      );
     } else if (provider.error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(provider.error!), backgroundColor: Colors.red),
@@ -479,13 +511,6 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       debugPrint('Error taking photo: $e');
     }
     return null;
-  }
-
-  Future<void> _openMaps(double lat, double lon, String address) async {
-    final url = Uri.parse('https://maps.apple.com/?daddr=$lat,$lon');
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    }
   }
 
   String _formatTime(DateTime dateTime) {

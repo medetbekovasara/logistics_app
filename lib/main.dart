@@ -17,6 +17,7 @@ import 'core/theme/app_theme.dart';
 void main() {
   // Initialize Yandex MapKit
   AndroidYandexMap.useAndroidViewSurface = false;
+
   runApp(const MyApp());
 }
 

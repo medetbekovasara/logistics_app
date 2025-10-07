@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Админка - Logistics App</title>
-    <script src="https://api-maps.yandex.ru/2.1/?apikey=e8b6c7bf-31bc-4911-bd73-58bacfb3e417&lang=ru_RU" type="text/javascript"></script>
+    <script src="https://api-maps.yandex.ru/2.1/?apikey=d35dd020-0000-4cbd-8b4b-0169c7d482a9&lang=ru_RU" type="text/javascript"></script>
     <style>
         * {
             margin: 0;
@@ -360,6 +360,7 @@
             <button class="tab" onclick="switchTab('orders')">Заказы</button>
             <button class="tab" onclick="switchTab('couriers')">Курьеры</button>
             <button class="tab" onclick="switchTab('map')">Карта</button>
+            <button class="tab" onclick="switchTab('issues')">⚠️ Проблемы</button>
         </div>
 
         <!-- Dashboard Tab -->
@@ -477,6 +478,61 @@
                 </div>
             </div>
         </div>
+
+        <!-- Issues Tab -->
+        <div id="issues-tab" class="tab-content">
+            <div style="display: grid; gap: 24px;">
+                <!-- Cancelled Orders -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>🚫 Отмененные заказы</h2>
+                        <span id="cancelled-count" class="status-badge" style="background: #FEE2E2; color: #DC2626;">0</span>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Дата отмены</th>
+                                <th>От / Куда</th>
+                                <th>Курьер</th>
+                                <th>Причина</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cancelled-orders-list">
+                            <tr>
+                                <td colspan="6" style="text-align: center; padding: 40px; color: #6B7280;">Загрузка...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Long Pending Orders -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>⚠️ Долго в ожидании (>30 мин)</h2>
+                        <span id="long-pending-count" class="status-badge" style="background: #FEF3C7; color: #92400E;">0</span>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Создан</th>
+                                <th>Время ожидания</th>
+                                <th>От / Куда</th>
+                                <th>Получатель</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="long-pending-list">
+                            <tr>
+                                <td colspan="6" style="text-align: center; padding: 40px; color: #6B7280;">Загрузка...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- New Order Modal -->
@@ -535,6 +591,7 @@
             if (tab === 'orders') loadOrders();
             if (tab === 'couriers') loadCouriers();
             if (tab === 'map') loadLiveMap();
+            if (tab === 'issues') loadIssues();
         }
 
         // Dashboard map
@@ -581,9 +638,9 @@
 
                 dashboardMap.geoObjects.removeAll();
 
-                // Курьеры (только онлайн)
+                // Курьеры (онлайн и занятые)
                 couriers.forEach(courier => {
-                    if (courier.currentLocation && courier.status === 'online') {
+                    if (courier.currentLocation && (courier.status === 'online' || courier.status === 'busy')) {
                         const placemark = new ymaps.Placemark(
                             [courier.currentLocation.latitude, courier.currentLocation.longitude],
                             { hintContent: courier.name },
@@ -731,10 +788,10 @@
                 const showOrders = document.getElementById('toggle-orders').checked;
                 const showCouriers = document.getElementById('toggle-couriers').checked;
 
-                // Добавление меток курьеров (только онлайн)
+                // Добавление меток курьеров (онлайн и занятые)
                 if (showCouriers) {
                     couriers.forEach(courier => {
-                        if (courier.currentLocation && courier.status === 'online') {
+                        if (courier.currentLocation && (courier.status === 'online' || courier.status === 'busy')) {
                             const placemark = new ymaps.Placemark(
                                 [courier.currentLocation.latitude, courier.currentLocation.longitude],
                                 {
@@ -1140,6 +1197,83 @@
             }
         }
 
+        // Load Issues
+        async function loadIssues() {
+            try {
+                const res = await fetch(API_URL + '/admin/orders');
+                const orders = await res.json();
+                const now = new Date();
+
+                // Cancelled Orders
+                const cancelledOrders = orders.filter(o => o.status === 'cancelled');
+                document.getElementById('cancelled-count').textContent = cancelledOrders.length;
+
+                const cancelledHtml = cancelledOrders.length > 0 ? cancelledOrders.map(order => `
+                    <tr style="background-color: #FEE2E2;">
+                        <td>${order.id}</td>
+                        <td>${new Date(order.updatedAt).toLocaleString('ru-RU')}</td>
+                        <td>
+                            <div style="font-size: 12px;">
+                                <div><strong>От:</strong> ${order.pickupAddress}</div>
+                                <div><strong>Куда:</strong> ${order.dropoffAddress}</div>
+                            </div>
+                        </td>
+                        <td>${order.courierId || '-'}</td>
+                        <td style="max-width: 300px;">
+                            <div style="font-size: 12px; color: #DC2626;">
+                                ${order.notes || 'Причина не указана'}
+                            </div>
+                        </td>
+                        <td>
+                            <button class="btn" onclick="viewOrder('${order.id}')" style="font-size: 12px; padding: 6px 12px;">Просмотр</button>
+                        </td>
+                    </tr>
+                `).join('') : '<tr><td colspan="6" style="text-align: center; padding: 40px; color: #6B7280;">Нет отмененных заказов</td></tr>';
+
+                document.getElementById('cancelled-orders-list').innerHTML = cancelledHtml;
+
+                // Long Pending Orders (>30 min)
+                const longPendingOrders = orders.filter(o => {
+                    if (o.status !== 'pending') return false;
+                    const createdAt = new Date(o.createdAt);
+                    const diffMinutes = (now - createdAt) / (1000 * 60);
+                    return diffMinutes > 30;
+                });
+
+                document.getElementById('long-pending-count').textContent = longPendingOrders.length;
+
+                const longPendingHtml = longPendingOrders.length > 0 ? longPendingOrders.map(order => {
+                    const createdAt = new Date(order.createdAt);
+                    const diffMinutes = Math.floor((now - createdAt) / (1000 * 60));
+                    const hours = Math.floor(diffMinutes / 60);
+                    const minutes = diffMinutes % 60;
+                    const waitTime = hours > 0 ? `${hours}ч ${minutes}мин` : `${minutes}мин`;
+
+                    return `
+                    <tr style="background-color: #FEF3C7;">
+                        <td>${order.id}</td>
+                        <td>${createdAt.toLocaleString('ru-RU')}</td>
+                        <td style="font-weight: 600; color: #92400E;">${waitTime}</td>
+                        <td>
+                            <div style="font-size: 12px;">
+                                <div><strong>От:</strong> ${order.pickupAddress}</div>
+                                <div><strong>Куда:</strong> ${order.dropoffAddress}</div>
+                            </div>
+                        </td>
+                        <td>${order.recipientName}<br><small>${order.recipientPhone}</small></td>
+                        <td>
+                            <button class="btn btn-success" onclick="assignOrder('${order.id}')" style="font-size: 12px; padding: 6px 12px;">Назначить</button>
+                        </td>
+                    </tr>
+                `}).join('') : '<tr><td colspan="6" style="text-align: center; padding: 40px; color: #6B7280;">Нет заказов, ожидающих долго</td></tr>';
+
+                document.getElementById('long-pending-list').innerHTML = longPendingHtml;
+
+            } catch (err) {
+                console.error('Failed to load issues:', err);
+            }
+        }
+
         // Auto refresh
         setInterval(() => {
             loadStats();
@@ -1147,6 +1281,7 @@
             if (activeTab === 'Dashboard') loadDashboard();
             if (activeTab === 'Заказы') loadOrders();
             if (activeTab === 'Курьеры') loadCouriers();
+            if (activeTab === '⚠️ Проблемы') loadIssues();
         }, 5000);
 
         // Initial load

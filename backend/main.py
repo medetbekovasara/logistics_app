@@ -1,13 +1,14 @@
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path
 import uvicorn
+import asyncio
 
 app = FastAPI(title="Logistics API", version="1.0.0")
 
@@ -78,6 +79,7 @@ class Order(BaseModel):
     barcode: Optional[str] = None
     notes: Optional[str] = None
     isSynced: bool = True
+    assignedAt: Optional[datetime] = None
 
 class CourierStatus(BaseModel):
     id: str
@@ -111,6 +113,30 @@ class FailOrderRequest(BaseModel):
     reason: str
     comment: Optional[str] = None
     photo_url: Optional[str] = None
+
+class RouteStop(BaseModel):
+    """Одна остановка в маршруте курьера"""
+    orderId: str
+    stopType: str  # "pickup" or "delivery"
+    address: str
+    location: Location
+    recipientName: Optional[str] = None
+    recipientPhone: Optional[str] = None
+    estimatedTime: Optional[datetime] = None
+    priority: int  # Приоритет: чем меньше число, тем выше приоритет
+    completed: bool = False
+
+class CourierWorkPlan(BaseModel):
+    """План работы курьера на смену"""
+    courierId: str
+    courierName: str
+    currentLocation: Optional[Location] = None
+    route: List[RouteStop] = []
+    totalStops: int = 0
+    totalOrders: int = 0
+    estimatedDuration: Optional[int] = None  # В минутах
+    createdAt: datetime
+    updatedAt: datetime
 
 # Временное хранилище данных
 users_db = {
@@ -267,6 +293,9 @@ courier_status_db = {
     ),
 }
 
+# Хранилище планов работы курьеров
+work_plans_db: dict[str, CourierWorkPlan] = {}
+
 # Auth endpoints
 @app.post("/api/auth/login", response_model=LoginResponse)
 async def login(request: LoginRequest):
@@ -309,8 +338,35 @@ async def update_order(order_id: str, order: Order):
     orders_db[order_id] = order
     return order
 
+async def auto_unassign_order(order_id: str, timeout_minutes: int = 5):
+    """Автоматически возвращает заказ в статус pending если курьер не принял его за 5 минут"""
+    await asyncio.sleep(timeout_minutes * 60)  # Ждем 5 минут
+
+    order = orders_db.get(order_id)
+    if order and order.status == OrderStatus.ASSIGNED:
+        # Если заказ все еще в статусе ASSIGNED, возвращаем в PENDING
+        courier_id = order.courierId
+        order.courierId = None
+        order.status = OrderStatus.PENDING
+        order.updatedAt = datetime.now()
+        order.assignedAt = None
+
+        # Обновляем статус курьера
+        if courier_id:
+            courier = courier_status_db.get(courier_id)
+            if courier and courier.status == CourierWorkStatus.BUSY:
+                # Проверяем есть ли у курьера другие активные заказы
+                has_active_orders = any(
+                    o.courierId == courier_id and o.status in [OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.IN_TRANSIT]
+                    for o in orders_db.values()
+                )
+                if not has_active_orders:
+                    courier.status = CourierWorkStatus.ONLINE
+
+        print(f"Order {order_id} auto-unassigned due to timeout (5 minutes)")
+
 @app.post("/api/orders/{order_id}/assign")
-async def assign_order(order_id: str, courier_id: str):
+async def assign_order(order_id: str, courier_id: str, background_tasks: BackgroundTasks):
     """Админ назначает заказ курьеру (статус: assigned - направлено)"""
     order = orders_db.get(order_id)
     if not order:
@@ -326,11 +382,15 @@ async def assign_order(order_id: str, courier_id: str):
     order.courierId = courier_id
     order.status = OrderStatus.ASSIGNED
     order.updatedAt = datetime.now()
+    order.assignedAt = datetime.now()
 
     # Обновляем статус курьера
     courier.status = CourierWorkStatus.BUSY
     courier.totalOrders += 1
     courier.todayTotal += 1
+
+    # Запускаем фоновую задачу для автоматической отмены через 5 минут
+    background_tasks.add_task(auto_unassign_order, order_id, 5)
 
     return order
 
@@ -346,6 +406,14 @@ async def accept_order(order_id: str, courier_id: str):
 
     order.status = OrderStatus.ACCEPTED
     order.updatedAt = datetime.now()
+
+    # Регенерируем план работы курьера после принятия заказа
+    try:
+        work_plan = generate_optimized_route(courier_id)
+        work_plans_db[courier_id] = work_plan
+    except Exception as e:
+        print(f"Failed to regenerate work plan: {e}")
+
     return order
 
 @app.post("/api/orders/{order_id}/reject")
@@ -512,6 +580,230 @@ async def get_all_couriers():
 @app.get("/api/admin/orders", response_model=List[Order])
 async def get_all_orders():
     return list(orders_db.values())
+
+def calculate_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Вычисление приблизительного расстояния между двумя точками (в км)"""
+    import math
+    # Упрощенная формула (для небольших расстояний в пределах города)
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    # Примерно 111 км на градус широты, 90 км на градус долготы для Бишкека
+    distance = math.sqrt((dlat * 111) ** 2 + (dlon * 90) ** 2)
+    return distance
+
+def optimize_route_order(current_loc: Location, stops: list) -> list:
+    """Оптимизация порядка остановок методом ближайшего соседа (greedy algorithm)"""
+    if not stops or not current_loc:
+        return stops
+
+    optimized = []
+    remaining = stops.copy()
+    current_lat = current_loc.latitude
+    current_lon = current_loc.longitude
+
+    while remaining:
+        # Находим ближайшую остановку
+        nearest = min(remaining, key=lambda s: calculate_distance(
+            current_lat, current_lon,
+            s['location'].latitude, s['location'].longitude
+        ))
+
+        optimized.append(nearest)
+        remaining.remove(nearest)
+        current_lat = nearest['location'].latitude
+        current_lon = nearest['location'].longitude
+
+    return optimized
+
+def generate_optimized_route(courier_id: str) -> CourierWorkPlan:
+    """Генерация оптимизированного маршрута для курьера с учетом расстояний и приоритета"""
+
+    # Получаем информацию о курьере
+    courier_status = courier_status_db.get(courier_id)
+    user = next((u for u in users_db.values() if u.id == courier_id), None)
+
+    if not courier_status or not user:
+        raise HTTPException(status_code=404, detail="Courier not found")
+
+    # Получаем все заказы курьера (assigned или accepted)
+    courier_orders = [
+        order for order in orders_db.values()
+        if order.courierId == courier_id and order.status in [OrderStatus.ASSIGNED, OrderStatus.ACCEPTED, OrderStatus.PICKED_UP]
+    ]
+
+    # Сортируем по времени создания (чем раньше создан, тем выше приоритет)
+    courier_orders.sort(key=lambda o: o.createdAt)
+
+    route_stops = []
+    current_location = courier_status.currentLocation
+
+    # Группируем остановки по приоритету
+    pickup_stops = []
+    delivery_stops = []
+
+    for order in courier_orders:
+        # Остановки для забора (только если еще не забран)
+        if order.status in [OrderStatus.ASSIGNED, OrderStatus.ACCEPTED]:
+            pickup_stops.append({
+                'orderId': order.id,
+                'stopType': 'pickup',
+                'address': order.pickupAddress,
+                'location': order.pickupLocation,
+                'recipientName': None,
+                'recipientPhone': None,
+                'completed': False,
+                'order': order
+            })
+
+        # Остановки для доставки (если уже забран)
+        if order.status == OrderStatus.PICKED_UP:
+            delivery_stops.append({
+                'orderId': order.id,
+                'stopType': 'delivery',
+                'address': order.dropoffAddress,
+                'location': order.dropoffLocation,
+                'recipientName': order.recipientName,
+                'recipientPhone': order.recipientPhone,
+                'completed': False,
+                'order': order
+            })
+
+    # Оптимизируем порядок остановок для забора
+    if current_location:
+        optimized_pickups = optimize_route_order(current_location, pickup_stops)
+    else:
+        optimized_pickups = pickup_stops
+
+    # Строим финальный маршрут: сначала заборы, потом доставки
+    priority = 1
+    for stop_data in optimized_pickups:
+        route_stops.append(RouteStop(
+            orderId=stop_data['orderId'],
+            stopType=stop_data['stopType'],
+            address=stop_data['address'],
+            location=stop_data['location'],
+            recipientName=stop_data['recipientName'],
+            recipientPhone=stop_data['recipientPhone'],
+            priority=priority,
+            completed=stop_data['completed']
+        ))
+        priority += 1
+
+        # Добавляем доставку сразу после забора для этого заказа
+        order = stop_data['order']
+        route_stops.append(RouteStop(
+            orderId=order.id,
+            stopType='delivery',
+            address=order.dropoffAddress,
+            location=order.dropoffLocation,
+            recipientName=order.recipientName,
+            recipientPhone=order.recipientPhone,
+            priority=priority,
+            completed=False
+        ))
+        priority += 1
+
+    # Добавляем доставки для уже забранных заказов
+    for stop_data in delivery_stops:
+        route_stops.append(RouteStop(
+            orderId=stop_data['orderId'],
+            stopType=stop_data['stopType'],
+            address=stop_data['address'],
+            location=stop_data['location'],
+            recipientName=stop_data['recipientName'],
+            recipientPhone=stop_data['recipientPhone'],
+            priority=priority,
+            completed=stop_data['completed']
+        ))
+        priority += 1
+
+    # Создаем план работы
+    work_plan = CourierWorkPlan(
+        courierId=courier_id,
+        courierName=user.name,
+        currentLocation=current_location,
+        route=route_stops,
+        totalStops=len(route_stops),
+        totalOrders=len(courier_orders),
+        createdAt=datetime.now(),
+        updatedAt=datetime.now()
+    )
+
+    return work_plan
+
+@app.get("/api/couriers/{courier_id}/work-plan", response_model=CourierWorkPlan)
+async def get_courier_work_plan(courier_id: str, regenerate: bool = False):
+    """Получить план работы курьера. Если regenerate=True, создается новый план"""
+
+    # Проверяем есть ли уже план и нужна ли регенерация
+    if regenerate or courier_id not in work_plans_db:
+        work_plan = generate_optimized_route(courier_id)
+        work_plans_db[courier_id] = work_plan
+    else:
+        work_plan = work_plans_db[courier_id]
+        # Обновляем актуальность плана
+        work_plan.updatedAt = datetime.now()
+
+    return work_plan
+
+@app.post("/api/couriers/{courier_id}/work-plan/regenerate", response_model=CourierWorkPlan)
+async def regenerate_work_plan(courier_id: str):
+    """Пересоздать план работы курьера (например, после принятия нового заказа)"""
+    work_plan = generate_optimized_route(courier_id)
+    work_plans_db[courier_id] = work_plan
+    return work_plan
+
+@app.get("/api/couriers/{courier_id}/route-coordinates")
+async def get_route_coordinates(courier_id: str):
+    """Получить координаты маршрута курьера для отрисовки на карте"""
+    courier_status = courier_status_db.get(courier_id)
+    if not courier_status:
+        raise HTTPException(status_code=404, detail="Courier not found")
+
+    # Получаем план работы
+    work_plan = work_plans_db.get(courier_id)
+    if not work_plan:
+        work_plan = generate_optimized_route(courier_id)
+        work_plans_db[courier_id] = work_plan
+
+    # Формируем массив координат для построения маршрута
+    coordinates = []
+
+    # Начальная точка - текущее местоположение курьера
+    if courier_status.currentLocation:
+        coordinates.append([
+            courier_status.currentLocation.latitude,
+            courier_status.currentLocation.longitude
+        ])
+
+    # Добавляем все остановки по порядку
+    for stop in work_plan.route:
+        if not stop.completed:
+            coordinates.append([
+                stop.location.latitude,
+                stop.location.longitude
+            ])
+
+    return {
+        "courierId": courier_id,
+        "courierName": work_plan.courierName,
+        "coordinates": coordinates,
+        "totalStops": len(work_plan.route),
+        "stops": [
+            {
+                "orderId": stop.orderId,
+                "stopType": stop.stopType,
+                "address": stop.address,
+                "latitude": stop.location.latitude,
+                "longitude": stop.location.longitude,
+                "recipientName": stop.recipientName,
+                "recipientPhone": stop.recipientPhone,
+                "priority": stop.priority,
+                "completed": stop.completed
+            }
+            for stop in work_plan.route
+        ]
+    }
 
 @app.get("/api/health")
 async def health_check():
