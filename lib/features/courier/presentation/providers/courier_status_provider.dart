@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../../domain/entities/courier_status.dart';
+import '../../domain/entities/shift_state.dart';
+import '../../domain/repositories/shift_repo.dart';
 import '../../../../shared/services/api_service.dart';
 import '../../../../shared/services/location_service.dart';
 import '../../../../core/constants/api_constants.dart';
@@ -7,11 +11,17 @@ import '../../../../core/constants/api_constants.dart';
 class CourierStatusProvider with ChangeNotifier {
   final ApiService _apiService;
   final LocationService _locationService;
+  final ShiftRepo _shiftRepo;
 
   CourierStatus? _courierStatus;
   bool _isLoading = false;
+  Timer? _heartbeatTimer;
 
-  CourierStatusProvider(this._apiService, this._locationService);
+  CourierStatusProvider(
+    this._apiService,
+    this._locationService,
+    this._shiftRepo,
+  );
 
   CourierStatus? get courierStatus => _courierStatus;
   bool get isLoading => _isLoading;
@@ -59,6 +69,7 @@ class CourierStatusProvider with ChangeNotifier {
     }
 
     _isLoading = false;
+    await _syncShiftState();
     notifyListeners();
   }
 
@@ -84,23 +95,26 @@ class CourierStatusProvider with ChangeNotifier {
         },
       );
 
-      if (response.statusCode == 200) {
-        _courierStatus = _courierStatus!.copyWith(
-          shiftStatus: ShiftStatus.online,
-          shiftStartTime: DateTime.now(),
-        );
-        notifyListeners();
-        debugPrint('Shift started successfully');
+      if (response.statusCode != 200) {
+        throw Exception('Server responded with ${response.statusCode}');
       }
     } catch (e) {
       debugPrint('Error starting shift: $e');
-      rethrow;
     }
+
+    _courierStatus = _courierStatus!.copyWith(
+      shiftStatus: ShiftStatus.online,
+      shiftStartTime: DateTime.now(),
+    );
+    await _syncShiftState();
+    _startHeartbeat(); // Запускаем heartbeat при начале смены
+    notifyListeners();
+    debugPrint('Shift started (local state updated)');
   }
 
   // Закончить смену
-  Future<void> endShift() async {
-    if (_courierStatus == null) return;
+  Future<bool> endShift() async {
+    if (_courierStatus == null) return false;
 
     try {
       // Отправить на сервер
@@ -108,18 +122,38 @@ class CourierStatusProvider with ChangeNotifier {
         ApiConstants.endShift(_courierStatus!.courierId),
       );
 
-      if (response.statusCode == 200) {
-        _courierStatus = _courierStatus!.copyWith(
-          shiftStatus: ShiftStatus.offline,
-          shiftStartTime: null,
-        );
-        notifyListeners();
-        debugPrint('Shift ended successfully');
+      if (response.statusCode == 400) {
+        // Есть активные заказы
+        final data = response.data;
+        final message = data['message'] ?? 'У вас есть активные заказы';
+        throw Exception(message);
       }
+
+      if (response.statusCode != 200) {
+        throw Exception('Server responded with ${response.statusCode}');
+      }
+
+      _courierStatus = _courierStatus!.copyWith(
+        shiftStatus: ShiftStatus.offline,
+        shiftStartTime: null,
+      );
+      await _syncShiftState();
+      _stopHeartbeat(); // Останавливаем heartbeat при окончании смены
+      notifyListeners();
+      debugPrint('Shift ended (local state updated)');
+      return true;
     } catch (e) {
       debugPrint('Error ending shift: $e');
-      rethrow;
+      rethrow; // Пробрасываем ошибку чтобы UI мог её обработать
     }
+  }
+
+  Future<void> _syncShiftState() async {
+    final shiftState = (_courierStatus?.shiftStatus ?? ShiftStatus.offline) ==
+            ShiftStatus.online
+        ? ShiftState.onShift
+        : ShiftState.offShift;
+    await _shiftRepo.setState(shiftState);
   }
 
   // Обновить статистику после доставки
@@ -136,10 +170,70 @@ class CourierStatusProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Отправка heartbeat на сервер для обновления last_seen_at
+  Future<void> _sendHeartbeat() async {
+    if (_courierStatus == null || !isOnShift) return;
+
+    try {
+      final location = await _locationService.getCurrentLocation();
+
+      final data = {
+        'courier_id': _courierStatus!.courierId,
+      };
+
+      // Добавляем локацию если доступна
+      if (location != null) {
+        data['latitude'] = location.latitude.toString();
+        data['longitude'] = location.longitude.toString();
+      }
+
+      await _apiService.post(
+        ApiConstants.courierHeartbeat,
+        data: data,
+      );
+
+      debugPrint('Heartbeat sent successfully');
+    } catch (e) {
+      debugPrint('Error sending heartbeat: $e');
+      // Не прерываем работу при ошибке heartbeat
+    }
+  }
+
+  /// Запустить периодическую отправку heartbeat (каждые 2 минуты)
+  void _startHeartbeat() {
+    _stopHeartbeat(); // Останавливаем предыдущий таймер если есть
+
+    // Отправляем сразу
+    _sendHeartbeat();
+
+    // Затем каждые 2 минуты
+    _heartbeatTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => _sendHeartbeat(),
+    );
+
+    debugPrint('Heartbeat timer started');
+  }
+
+  /// Остановить отправку heartbeat
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    debugPrint('Heartbeat timer stopped');
+  }
+
   /// Очистить данные при выходе
   void clear() {
+    _stopHeartbeat(); // Останавливаем heartbeat
     _courierStatus = null;
     _isLoading = false;
+    unawaited(_shiftRepo.setState(ShiftState.offShift));
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _stopHeartbeat();
+    super.dispose();
   }
 }

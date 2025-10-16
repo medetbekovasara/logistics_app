@@ -61,40 +61,39 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: Text(_getTitle()),
         actions: [
-          // Статус смены
+          // Компактный блок "В работе"
           Consumer<CourierStatusProvider>(
             builder: (context, statusProvider, child) {
               final status = statusProvider.courierStatus;
-              if (status == null) return const SizedBox.shrink();
+              if (status == null || status.shiftStatus != ShiftStatus.online) {
+                return const SizedBox.shrink();
+              }
 
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.only(right: 8),
                 child: Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: status.shiftStatus == ShiftStatus.online
-                          ? const Color(0xFFD1FAE5)
-                          : const Color(0xFFF3F4F6),
+                      color: const Color(0xFFD1FAE5),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.circle,
-                          size: 8,
-                          color: status.shiftStatus == ShiftStatus.online
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFF6B7280),
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF16A34A),
+                            shape: BoxShape.circle,
+                          ),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          status.shiftStatus.displayName,
+                        const Text(
+                          'В работе',
                           style: TextStyle(
-                            color: status.shiftStatus == ShiftStatus.online
-                                ? const Color(0xFF065F46)
-                                : const Color(0xFF6B7280),
+                            color: Color(0xFF065F46),
                             fontWeight: FontWeight.w600,
                             fontSize: 12,
                           ),

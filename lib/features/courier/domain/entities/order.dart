@@ -22,6 +22,14 @@ class Order {
   final DateTime dropoffWindowStart;
   final DateTime dropoffWindowEnd;
 
+  // Additional delivery info from backend
+  final String? recipientName;
+  final String? recipientPhone;
+  final String? packageDescription;
+  final double? weight;
+  final String? dimensions;
+  final String? deliveryNotes;
+
   // Timestamps
   final DateTime? pickedUpAt;
   final Location? pickedUpLocation;
@@ -60,6 +68,12 @@ class Order {
     required this.dropoffNotes,
     required this.dropoffWindowStart,
     required this.dropoffWindowEnd,
+    this.recipientName,
+    this.recipientPhone,
+    this.packageDescription,
+    this.weight,
+    this.dimensions,
+    this.deliveryNotes,
     this.pickedUpAt,
     this.pickedUpLocation,
     this.pickupPhotoUrl,
@@ -93,6 +107,12 @@ class Order {
     String? dropoffNotes,
     DateTime? dropoffWindowStart,
     DateTime? dropoffWindowEnd,
+    String? recipientName,
+    String? recipientPhone,
+    String? packageDescription,
+    double? weight,
+    String? dimensions,
+    String? deliveryNotes,
     DateTime? pickedUpAt,
     Location? pickedUpLocation,
     String? pickupPhotoUrl,
@@ -125,6 +145,12 @@ class Order {
       dropoffNotes: dropoffNotes ?? this.dropoffNotes,
       dropoffWindowStart: dropoffWindowStart ?? this.dropoffWindowStart,
       dropoffWindowEnd: dropoffWindowEnd ?? this.dropoffWindowEnd,
+      recipientName: recipientName ?? this.recipientName,
+      recipientPhone: recipientPhone ?? this.recipientPhone,
+      packageDescription: packageDescription ?? this.packageDescription,
+      weight: weight ?? this.weight,
+      dimensions: dimensions ?? this.dimensions,
+      deliveryNotes: deliveryNotes ?? this.deliveryNotes,
       pickedUpAt: pickedUpAt ?? this.pickedUpAt,
       pickedUpLocation: pickedUpLocation ?? this.pickedUpLocation,
       pickupPhotoUrl: pickupPhotoUrl ?? this.pickupPhotoUrl,

@@ -19,6 +19,12 @@ class OrderModel extends Order {
     required super.dropoffNotes,
     required super.dropoffWindowStart,
     required super.dropoffWindowEnd,
+    super.recipientName,
+    super.recipientPhone,
+    super.packageDescription,
+    super.weight,
+    super.dimensions,
+    super.deliveryNotes,
     super.pickedUpAt,
     super.pickedUpLocation,
     super.pickupPhotoUrl,
@@ -38,23 +44,45 @@ class OrderModel extends Order {
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
     return OrderModel(
-      id: json['id'] as String,
-      courierId: json['courierId'] as String,
+      id: json['id']?.toString() ?? '',
+      courierId: json['courier']?.toString() ?? '',
       status: OrderStatus.values.firstWhere(
-        (e) => e.name == json['status'],
+        (e) {
+          final statusStr = (json['status'] as String?)?.replaceAll('_', '') ?? 'assigned';
+          return e.name == statusStr;
+        },
+        orElse: () => OrderStatus.assigned,
       ),
-      pickupAddress: json['pickupAddress'] as String,
-      pickupLocation: Location.fromJson(json['pickupLocation']),
-      pickupContact: json['pickupContact'] as String,
-      pickupNotes: json['pickupNotes'] as String,
-      pickupWindowStart: DateTime.parse(json['pickupWindowStart'] as String),
-      pickupWindowEnd: DateTime.parse(json['pickupWindowEnd'] as String),
-      dropoffAddress: json['dropoffAddress'] as String,
-      dropoffLocation: Location.fromJson(json['dropoffLocation']),
-      dropoffContact: json['dropoffContact'] as String,
-      dropoffNotes: json['dropoffNotes'] as String,
-      dropoffWindowStart: DateTime.parse(json['dropoffWindowStart'] as String),
-      dropoffWindowEnd: DateTime.parse(json['dropoffWindowEnd'] as String),
+      pickupAddress: json['pickupAddress'] as String? ?? '',
+      pickupLocation: json['pickupLocation'] != null
+          ? Location.fromJson(json['pickupLocation'])
+          : Location(latitude: 0, longitude: 0, timestamp: DateTime.now()),
+      pickupContact: json['pickupContact'] as String? ?? '',
+      pickupNotes: json['pickupNotes'] as String? ?? '',
+      pickupWindowStart: json['pickupWindowStart'] != null
+          ? DateTime.parse(json['pickupWindowStart'] as String)
+          : DateTime.now(),
+      pickupWindowEnd: json['pickupWindowEnd'] != null
+          ? DateTime.parse(json['pickupWindowEnd'] as String)
+          : DateTime.now(),
+      dropoffAddress: json['dropoff_address'] as String? ?? '',
+      dropoffLocation: json['dropoff_location'] != null
+          ? Location.fromJson(json['dropoff_location'])
+          : Location(latitude: 0, longitude: 0, timestamp: DateTime.now()),
+      dropoffContact: json['dropoffContact'] as String? ?? '',
+      dropoffNotes: json['dropoffNotes'] as String? ?? '',
+      dropoffWindowStart: json['dropoffWindowStart'] != null
+          ? DateTime.parse(json['dropoffWindowStart'] as String)
+          : DateTime.now(),
+      dropoffWindowEnd: json['dropoffWindowEnd'] != null
+          ? DateTime.parse(json['dropoffWindowEnd'] as String)
+          : DateTime.now(),
+      recipientName: json['recipient_name'] as String?,
+      recipientPhone: json['recipient_phone'] as String?,
+      packageDescription: json['package_description'] as String?,
+      weight: json['weight'] != null ? (json['weight'] as num).toDouble() : null,
+      dimensions: json['dimensions'] as String?,
+      deliveryNotes: json['delivery_notes'] as String?,
       pickedUpAt: json['pickedUpAt'] != null
           ? DateTime.parse(json['pickedUpAt'] as String)
           : null,
@@ -63,8 +91,8 @@ class OrderModel extends Order {
           : null,
       pickupPhotoUrl: json['pickupPhotoUrl'] as String?,
       pickupBarcode: json['pickupBarcode'] as String?,
-      deliveredAt: json['deliveredAt'] != null
-          ? DateTime.parse(json['deliveredAt'] as String)
+      deliveredAt: json['delivered_at'] != null
+          ? DateTime.parse(json['delivered_at'] as String)
           : null,
       deliveredLocation: json['deliveredLocation'] != null
           ? Location.fromJson(json['deliveredLocation'])
@@ -76,8 +104,12 @@ class OrderModel extends Order {
       failureComment: json['failureComment'] as String?,
       failurePhotoUrl: json['failurePhotoUrl'] as String?,
       isSynced: json['isSynced'] as bool? ?? true,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      updatedAt: DateTime.parse(json['updatedAt'] as String),
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'] as String)
+          : DateTime.now(),
+      updatedAt: json['updated_at'] != null
+          ? DateTime.parse(json['updated_at'] as String)
+          : DateTime.now(),
     );
   }
 
@@ -98,6 +130,12 @@ class OrderModel extends Order {
       'dropoffNotes': dropoffNotes,
       'dropoffWindowStart': dropoffWindowStart.toIso8601String(),
       'dropoffWindowEnd': dropoffWindowEnd.toIso8601String(),
+      'recipientName': recipientName,
+      'recipientPhone': recipientPhone,
+      'packageDescription': packageDescription,
+      'weight': weight,
+      'dimensions': dimensions,
+      'deliveryNotes': deliveryNotes,
       'pickedUpAt': pickedUpAt?.toIso8601String(),
       'pickedUpLocation': pickedUpLocation?.toJson(),
       'pickupPhotoUrl': pickupPhotoUrl,

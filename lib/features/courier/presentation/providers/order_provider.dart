@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../../domain/entities/order.dart';
 import '../../domain/entities/order_status.dart';
@@ -7,18 +9,23 @@ import '../../../../shared/services/location_service.dart';
 import '../../../../shared/services/storage_service.dart';
 import '../../../../shared/services/database_helper.dart';
 import '../../data/models/work_plan_model.dart';
+import '../../domain/entities/scan_action.dart';
+import '../../../../core/constants/api_constants.dart';
 
 class OrderProvider with ChangeNotifier {
   final ApiService _apiService;
   final LocationService _locationService;
   final StorageService _storageService;
   final DatabaseHelper _databaseHelper = DatabaseHelper();
+  final StreamController<List<Order>> _ordersController =
+      StreamController<List<Order>>.broadcast();
 
   List<Order> _orders = [];
   bool _isLoading = false;
   String? _error;
   final List<String> _processedOrderIds = []; // Для отслеживания уже показанных уведомлений
   CourierWorkPlan? _workPlan;
+  final Map<String, Set<ScanAction>> _validatedScans = {};
 
   // Callback для показа уведомлений о новых заказах
   Function(Order)? onNewOrderAssigned;
@@ -29,7 +36,9 @@ class OrderProvider with ChangeNotifier {
     required StorageService storageService,
   })  : _apiService = apiService,
         _locationService = locationService,
-        _storageService = storageService;
+        _storageService = storageService {
+    _emitOrders();
+  }
 
   List<Order> get orders => _orders;
   bool get isLoading => _isLoading;
@@ -40,12 +49,38 @@ class OrderProvider with ChangeNotifier {
         return order.status != OrderStatus.delivered &&
             order.status != OrderStatus.failed;
       }).toList();
+  Stream<List<Order>> get ordersStream => _ordersController.stream;
+
+  bool hasValidScan(String orderId, ScanAction action) {
+    final actions = _validatedScans[orderId];
+    return actions != null && actions.contains(action);
+  }
+
+  void _setScanValidated(String orderId, ScanAction action) {
+    final actions = _validatedScans.putIfAbsent(orderId, () => <ScanAction>{});
+    actions.add(action);
+  }
+
+  void _removeScanValidation(String orderId, [ScanAction? action]) {
+    if (!_validatedScans.containsKey(orderId)) return;
+    if (action == null) {
+      _validatedScans.remove(orderId);
+      return;
+    }
+    final actions = _validatedScans[orderId];
+    actions?.remove(action);
+    if (actions == null || actions.isEmpty) {
+      _validatedScans.remove(orderId);
+    }
+  }
 
   /// Очистить данные при выходе
   void clear() {
     _orders = [];
     _isLoading = false;
     _error = null;
+    _validatedScans.clear();
+    _emitOrders();
     notifyListeners();
   }
 
@@ -63,31 +98,10 @@ class OrderProvider with ChangeNotifier {
         final List<dynamic> data = response.data as List;
 
         // Конвертируем в Order объекты
-        _orders = data.map((json) {
-          return Order(
-            id: json['id'],
-            courierId: json['courierId'] ?? '',
-            status: _parseOrderStatus(json['status']),
-            pickupAddress: json['pickupAddress'],
-            pickupLocation: _parseLocation(json['pickupLocation']),
-            pickupContact: json['recipientPhone'] ?? '',
-            pickupNotes: json['notes'] ?? '',
-            pickupWindowStart: DateTime.parse(json['createdAt']),
-            pickupWindowEnd: DateTime.parse(json['createdAt']).add(const Duration(hours: 2)),
-            dropoffAddress: json['dropoffAddress'],
-            dropoffLocation: _parseLocation(json['dropoffLocation']),
-            dropoffContact: json['recipientPhone'] ?? '',
-            dropoffNotes: json['notes'] ?? '',
-            dropoffWindowStart: DateTime.parse(json['createdAt']).add(const Duration(hours: 1)),
-            dropoffWindowEnd: DateTime.parse(json['createdAt']).add(const Duration(hours: 4)),
-            pickupPhotoUrl: json['pickupPhotoUrl'],
-            pickupBarcode: json['barcode'],
-            deliveryPhotoUrl: json['deliveryPhotoUrl'],
-            createdAt: DateTime.parse(json['createdAt']),
-            updatedAt: DateTime.parse(json['updatedAt']),
-            isSynced: json['isSynced'] ?? true,
-          );
-        }).toList();
+        _orders = data
+            .whereType<Map<String, dynamic>>()
+            .map(_mapOrderFromJson)
+            .toList();
 
         debugPrint('Loaded ${_orders.length} orders from API');
 
@@ -99,6 +113,7 @@ class OrderProvider with ChangeNotifier {
       debugPrint(_error);
     } finally {
       _isLoading = false;
+      _emitOrders();
       notifyListeners();
     }
   }
@@ -106,7 +121,7 @@ class OrderProvider with ChangeNotifier {
   /// Загрузить план работы курьера
   Future<void> loadWorkPlan(String courierId) async {
     try {
-      final response = await _apiService.get('/couriers/$courierId/work-plan');
+      final response = await _apiService.get('/couriers/$courierId/work-plan/');
 
       if (response.statusCode == 200) {
         _workPlan = CourierWorkPlan.fromJson(response.data as Map<String, dynamic>);
@@ -123,7 +138,7 @@ class OrderProvider with ChangeNotifier {
   Future<void> refreshWorkPlan(String courierId) async {
     try {
       final response = await _apiService.post(
-        '/couriers/$courierId/work-plan/regenerate',
+        '/couriers/$courierId/work-plan/regenerate/',
         data: {},
       );
 
@@ -138,11 +153,23 @@ class OrderProvider with ChangeNotifier {
   }
 
   Location _parseLocation(dynamic json) {
+    if (json == null) {
+      return Location(
+        latitude: 0,
+        longitude: 0,
+        timestamp: DateTime.now(),
+      );
+    }
+    final latitude = (json['latitude'] as num?)?.toDouble() ?? 0;
+    final longitude = (json['longitude'] as num?)?.toDouble() ?? 0;
+    final accuracy = (json['accuracy'] as num?)?.toDouble();
+    final timestampRaw = json['timestamp'] ?? DateTime.now().toIso8601String();
+
     return Location(
-      latitude: json['latitude'].toDouble(),
-      longitude: json['longitude'].toDouble(),
-      accuracy: json['accuracy']?.toDouble(),
-      timestamp: DateTime.parse(json['timestamp']),
+      latitude: latitude,
+      longitude: longitude,
+      accuracy: accuracy,
+      timestamp: DateTime.parse(timestampRaw.toString()),
     );
   }
 
@@ -150,18 +177,143 @@ class OrderProvider with ChangeNotifier {
     switch (status) {
       case 'pending':
       case 'accepted':
+      case 'assigned_to_courier':
+      case 'created':
+      case 'at_warehouse':
+      case 'sorted':
         return OrderStatus.assigned;
+      case 'with_courier':
       case 'picked_up':
         return OrderStatus.pickedUp;
+      case 'in_delivery':
       case 'in_transit':
         return OrderStatus.onWayToDropoff;
       case 'delivered':
         return OrderStatus.delivered;
       case 'cancelled':
+      case 'failed':
         return OrderStatus.failed;
       default:
+        debugPrint('Unknown order status: $status, defaulting to assigned');
         return OrderStatus.assigned;
     }
+  }
+
+  Order _mapOrderFromJson(Map<String, dynamic> json) {
+    final pickupLocationJson = json['pickupLocation'] ?? json['pickup_location'];
+    final dropoffLocationJson = json['dropoffLocation'] ?? json['dropoff_location'];
+    final createdAtRaw = json['createdAt'] ?? json['created_at'] ?? DateTime.now().toIso8601String();
+    final updatedAtRaw = json['updatedAt'] ?? json['updated_at'] ?? createdAtRaw;
+
+    return Order(
+      id: json['id'].toString(),
+      courierId: (json['courierId'] ?? json['courier_id'] ?? '').toString(),
+      status: _parseOrderStatus((json['status'] ?? 'assigned').toString()),
+      pickupAddress: (json['pickupAddress'] ?? json['pickup_address'] ?? '') as String,
+      pickupLocation: _parseLocation(pickupLocationJson),
+      pickupContact: (json['pickupContact'] ?? json['pickup_contact'] ?? json['recipientPhone'] ?? '') as String,
+      pickupNotes: (json['pickupNotes'] ?? json['pickup_notes'] ?? json['notes'] ?? '') as String,
+      pickupWindowStart: DateTime.parse(
+        (json['pickupWindowStart'] ?? json['pickup_window_start'] ?? createdAtRaw).toString(),
+      ),
+      pickupWindowEnd: DateTime.parse(
+        (json['pickupWindowEnd'] ?? json['pickup_window_end'] ?? createdAtRaw).toString(),
+      ),
+      dropoffAddress: (json['dropoffAddress'] ?? json['dropoff_address'] ?? '') as String,
+      dropoffLocation: _parseLocation(dropoffLocationJson),
+      dropoffContact: (json['dropoffContact'] ?? json['dropoff_contact'] ?? json['recipientPhone'] ?? '') as String,
+      dropoffNotes: (json['dropoffNotes'] ?? json['dropoff_notes'] ?? json['notes'] ?? '') as String,
+      dropoffWindowStart: DateTime.parse(
+        (json['dropoffWindowStart'] ?? json['dropoff_window_start'] ?? createdAtRaw).toString(),
+      ),
+      dropoffWindowEnd: DateTime.parse(
+        (json['dropoffWindowEnd'] ?? json['dropoff_window_end'] ?? createdAtRaw).toString(),
+      ),
+      pickupPhotoUrl: json['pickupPhotoUrl'] as String?,
+      pickupBarcode: json['barcode'] as String?,
+      deliveryPhotoUrl: json['deliveryPhotoUrl'] as String?,
+      createdAt: DateTime.parse(createdAtRaw.toString()),
+      updatedAt: DateTime.parse(updatedAtRaw.toString()),
+      isSynced: (json['isSynced'] ?? json['is_synced'] ?? true) as bool,
+    );
+  }
+
+  void _upsertOrder(Order order) {
+    final index = _orders.indexWhere((o) => o.id == order.id);
+    if (index == -1) {
+      _orders.add(order);
+    } else {
+      _orders[index] = order;
+    }
+  }
+
+  Future<Order?> verifyScan(String code, ScanAction action) async {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.scanOrder,
+        data: {
+          'code': code,
+          'action': action.apiValue,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final body = response.data;
+        Map<String, dynamic>? orderJson;
+
+        if (body is Map<String, dynamic>) {
+          if (body['success'] == false) {
+            return null;
+          }
+          if (body['order'] is Map<String, dynamic>) {
+            orderJson = body['order'] as Map<String, dynamic>;
+          } else {
+            orderJson = body;
+          }
+        }
+
+        if (orderJson != null) {
+          final order = _mapOrderFromJson(orderJson);
+          _upsertOrder(order);
+          _setScanValidated(order.id, action);
+          _emitOrders();
+          notifyListeners();
+          return order;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error verifying scan: $e');
+    }
+    return null;
+  }
+
+  /// Активация заказа через QR-код (для перевода из assigned_to_courier в with_courier)
+  Future<Order?> activateOrderByQR(String trackingNumber) async {
+    try {
+      final courierId = await _storageService.getCourierId();
+      final response = await _apiService.post(
+        '/orders/find_by_qr/',
+        data: {
+          'tracking_number': trackingNumber,
+          'courier_id': courierId,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final orderJson = response.data as Map<String, dynamic>;
+        final order = _mapOrderFromJson(orderJson);
+        _upsertOrder(order);
+        _emitOrders();
+        notifyListeners();
+        return order;
+      }
+    } catch (e) {
+      debugPrint('Error activating order by QR: $e');
+      _error = 'Ошибка активации заказа';
+      notifyListeners();
+      rethrow; // Пробрасываем ошибку для отображения в UI
+    }
+    return null;
   }
 
   /// Обработка нажатия кнопки "Забрал"
@@ -170,6 +322,12 @@ class OrderProvider with ChangeNotifier {
     String? photoUrl,
     String? barcode,
   }) async {
+    if (!hasValidScan(orderId, ScanAction.pickUp)) {
+      _error = 'Требуется сканирование заказа перед подтверждением забора';
+      notifyListeners();
+      return false;
+    }
+
     try {
       final location = await _locationService.getCurrentLocation();
       if (location == null) {
@@ -219,6 +377,7 @@ class OrderProvider with ChangeNotifier {
       );
 
       _orders[orderIndex] = updatedOrder;
+      _emitOrders();
 
       // Сохранить в БД
       await _databaseHelper.updateOrder(updatedOrder);
@@ -228,6 +387,7 @@ class OrderProvider with ChangeNotifier {
       // Попытаться синхронизировать
       _syncPendingEvents();
 
+      _removeScanValidation(orderId, ScanAction.pickUp);
       return true;
     } catch (e) {
       _error = 'Ошибка при подтверждении забора: $e';
@@ -243,6 +403,12 @@ class OrderProvider with ChangeNotifier {
     String? signature,
     String? pin,
   }) async {
+    if (!hasValidScan(orderId, ScanAction.deliver)) {
+      _error = 'Требуется сканирование заказа перед доставкой';
+      notifyListeners();
+      return false;
+    }
+
     try {
       final location = await _locationService.getCurrentLocation();
       if (location == null) {
@@ -301,6 +467,7 @@ class OrderProvider with ChangeNotifier {
       );
 
       _orders[orderIndex] = updatedOrder;
+      _emitOrders();
 
       // Сохранить в БД
       await _databaseHelper.updateOrder(updatedOrder);
@@ -310,6 +477,7 @@ class OrderProvider with ChangeNotifier {
       // Попытаться синхронизировать
       _syncPendingEvents();
 
+      _removeScanValidation(orderId);
       return true;
     } catch (e) {
       _error = 'Ошибка при подтверждении доставки: $e';
@@ -321,6 +489,7 @@ class OrderProvider with ChangeNotifier {
   /// Отметить заказ как неуспешный
   Future<bool> markAsFailed({
     required String orderId,
+    required String courierId,
     required String reason,
     String? comment,
     String? photoUrl,
@@ -333,8 +502,9 @@ class OrderProvider with ChangeNotifier {
 
       // Отправляем на сервер
       final response = await _apiService.post(
-        '/orders/$orderId/fail',
+        '/orders/$orderId/fail/',
         data: {
+          'courier_id': courierId,
           'reason': reason,
           'comment': comment,
           'photo_url': photoUrl,
@@ -351,6 +521,7 @@ class OrderProvider with ChangeNotifier {
         );
 
         _orders[orderIndex] = updatedOrder;
+        _emitOrders();
 
         // Сохранить в БД
         await _databaseHelper.updateOrder(updatedOrder);
@@ -382,6 +553,7 @@ class OrderProvider with ChangeNotifier {
           final orderIndex = _orders.indexWhere((o) => o.id == event['orderId']);
           if (orderIndex != -1) {
             _orders[orderIndex] = _orders[orderIndex].copyWith(isSynced: true);
+            _emitOrders();
           }
         } catch (e) {
           debugPrint('Failed to sync event: $e');
@@ -408,44 +580,29 @@ class OrderProvider with ChangeNotifier {
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data as List;
 
-        for (var json in data) {
+        for (var json in data.whereType<Map<String, dynamic>>()) {
           // Проверяем заказы назначенные текущему курьеру со статусом assigned
+          final orderId = json['id']?.toString();
+          final status = json['status']?.toString();
+
+          if (orderId == null) continue;
+
           if (json['courierId'] == courierId &&
-              (json['status'] == 'assigned' || json['status'] == 'accepted') &&
-              !_processedOrderIds.contains(json['id'])) {
+              (status == 'assigned' || status == 'accepted') &&
+              !_processedOrderIds.contains(orderId)) {
 
             // Создаем Order объект
-            final newOrder = Order(
-              id: json['id'],
-              courierId: json['courierId'] ?? '',
-              status: _parseOrderStatus(json['status']),
-              pickupAddress: json['pickupAddress'],
-              pickupLocation: _parseLocation(json['pickupLocation']),
-              pickupContact: json['recipientPhone'] ?? '',
-              pickupNotes: json['notes'] ?? '',
-              pickupWindowStart: DateTime.parse(json['createdAt']),
-              pickupWindowEnd: DateTime.parse(json['createdAt']).add(const Duration(hours: 2)),
-              dropoffAddress: json['dropoffAddress'],
-              dropoffLocation: _parseLocation(json['dropoffLocation']),
-              dropoffContact: json['recipientPhone'] ?? '',
-              dropoffNotes: json['notes'] ?? '',
-              dropoffWindowStart: DateTime.parse(json['createdAt']).add(const Duration(hours: 1)),
-              dropoffWindowEnd: DateTime.parse(json['createdAt']).add(const Duration(hours: 4)),
-              pickupPhotoUrl: json['pickupPhotoUrl'],
-              pickupBarcode: json['barcode'],
-              deliveryPhotoUrl: json['deliveryPhotoUrl'],
-              createdAt: DateTime.parse(json['createdAt']),
-              updatedAt: DateTime.parse(json['updatedAt']),
-              isSynced: json['isSynced'] ?? true,
-            );
+            final newOrder = _mapOrderFromJson(json);
+            _upsertOrder(newOrder);
+            _emitOrders();
 
             // Помечаем как обработанный
-            _processedOrderIds.add(json['id']);
+            _processedOrderIds.add(orderId);
 
             // Вызываем callback для показа уведомления
             onNewOrderAssigned?.call(newOrder);
 
-            debugPrint('New order assigned: ${json['id']}');
+            debugPrint('New order assigned: $orderId');
           }
         }
       }
@@ -493,5 +650,40 @@ class OrderProvider with ChangeNotifier {
       debugPrint('Error rejecting order: $e');
     }
     return false;
+  }
+
+  /// Найти заказ по QR-коду посылки (для курьера)
+  Future<bool> addOrderByQR(String trackingNumber, String courierId) async {
+    try {
+      final response = await _apiService.post(
+        '/orders/find_by_qr/',
+        data: {
+          'tracking_number': trackingNumber,
+          'courier_id': courierId,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        // Перезагружаем список заказов после активации
+        await loadOrders(courierId);
+        debugPrint('Order found by QR: $trackingNumber');
+        return true;
+      }
+    } catch (e) {
+      debugPrint('Error finding order by QR: $e');
+      rethrow;
+    }
+    return false;
+  }
+
+  void _emitOrders() {
+    if (_ordersController.isClosed) return;
+    _ordersController.add(List<Order>.unmodifiable(activeOrders));
+  }
+
+  @override
+  void dispose() {
+    _ordersController.close();
+    super.dispose();
   }
 }

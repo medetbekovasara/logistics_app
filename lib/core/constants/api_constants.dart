@@ -1,10 +1,10 @@
 class ApiConstants {
-  // FastAPI backend URL через ngrok (публичный доступ)
-  static const String baseUrl = 'https://0493f8169692.ngrok-free.app/api';
+  // Django backend URL (локальный сервер)
+  static const String baseUrl = 'https://895ff72c48dc.ngrok-free.app/api';
 
   // Auth endpoints
-  static const String login = '/auth/login';
-  static const String logout = '/auth/logout';
+  static const String login = '/login/';
+  static const String logout = '/logout/';
 
   // Order endpoints
   static const String orders = '/orders';
@@ -13,12 +13,16 @@ class ApiConstants {
   static String rejectOrder(String id) => '/orders/$id/reject';
   static String pickupOrder(String id) => '/orders/$id/pickup';
   static String deliverOrder(String id) => '/orders/$id/deliver';
+  static const String scanOrder = '/orders/scan_qr/';
+  static const String pickups = '/pickups';
+  static const String route = '/route';
 
   // Courier endpoints
-  static String courierStatus(String courierId) => '/couriers/$courierId/status';
-  static String startShift(String courierId) => '/couriers/$courierId/shift/start';
-  static String endShift(String courierId) => '/couriers/$courierId/shift/end';
-  static String updateLocation(String courierId) => '/couriers/$courierId/location';
+  static String courierStatus(String courierId) => '/couriers/$courierId/status/';
+  static String startShift(String courierId) => '/couriers/$courierId/shift/start/';
+  static String endShift(String courierId) => '/couriers/$courierId/shift/end/';
+  static String updateLocation(String courierId) => '/couriers/$courierId/location/';
+  static const String courierHeartbeat = '/courier-statuses/heartbeat/';
 
   // Admin endpoints
   static const String adminCouriers = '/admin/couriers';

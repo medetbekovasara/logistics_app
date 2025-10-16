@@ -10,34 +10,32 @@ class AuthService {
 
   AuthService(this._apiService);
 
-  // Вход в систему через FastAPI
-  Future<User?> login(String email, String password) async {
+  // Вход в систему через Django
+  Future<User?> login(String username, String password) async {
     try {
       final response = await _apiService.post(
         ApiConstants.login,
         data: {
-          'email': email,
+          'username': username,
           'password': password,
         },
       );
 
       if (response.statusCode == 200) {
         final data = response.data;
-        _token = data['token'];
 
-        final userData = data['user'];
         _currentUser = User(
-          id: userData['id'],
-          username: userData['email'],
-          fullName: userData['name'],
-          role: userData['role'] == 'admin' ? UserRole.admin : UserRole.courier,
+          id: data['id'].toString(),
+          username: data['username'],
+          fullName: '${data['firstName'] ?? ''} ${data['lastName'] ?? ''}'.trim(),
+          role: data['role'] == 'admin' ? UserRole.admin : UserRole.courier,
         );
 
         return _currentUser;
       }
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
-        throw Exception('Неверный email или пароль');
+        throw Exception('Неверный логин или пароль');
       }
       throw Exception('Ошибка подключения к серверу');
     } catch (e) {

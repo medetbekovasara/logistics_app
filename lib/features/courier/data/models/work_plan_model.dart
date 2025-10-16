@@ -84,26 +84,37 @@ class CourierWorkPlan {
   });
 
   factory CourierWorkPlan.fromJson(Map<String, dynamic> json) {
+    // Handle both camelCase (Flutter) and snake_case (Django) formats
+    final courier = json['courier'] as Map<String, dynamic>?;
+    final courierId = courier?['id']?.toString() ?? json['courierId']?.toString() ?? '';
+    final courierName = courier != null
+        ? '${courier['first_name'] ?? ''} ${courier['last_name'] ?? ''}'.trim()
+        : (json['courierName'] as String? ?? '');
+
     return CourierWorkPlan(
-      courierId: json['courierId'] as String,
-      courierName: json['courierName'] as String,
-      currentLocation: json['currentLocation'] != null
+      courierId: courierId,
+      courierName: courierName,
+      currentLocation: json['currentLocation'] != null || json['current_location'] != null
           ? Location(
-              latitude: json['currentLocation']['latitude'] as double,
-              longitude: json['currentLocation']['longitude'] as double,
-              timestamp: json['currentLocation']['timestamp'] != null
-                  ? DateTime.parse(json['currentLocation']['timestamp'] as String)
+              latitude: (json['currentLocation']?['latitude'] ?? json['current_location']?['latitude']) as double,
+              longitude: (json['currentLocation']?['longitude'] ?? json['current_location']?['longitude']) as double,
+              timestamp: (json['currentLocation']?['timestamp'] ?? json['current_location']?['timestamp']) != null
+                  ? DateTime.parse((json['currentLocation']?['timestamp'] ?? json['current_location']?['timestamp']) as String)
                   : DateTime.now(),
             )
           : null,
-      route: (json['route'] as List<dynamic>)
+      route: (json['route'] as List<dynamic>? ?? [])
           .map((item) => RouteStop.fromJson(item as Map<String, dynamic>))
           .toList(),
-      totalStops: json['totalStops'] as int,
-      totalOrders: json['totalOrders'] as int,
-      estimatedDuration: json['estimatedDuration'] as int?,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      updatedAt: DateTime.parse(json['updatedAt'] as String),
+      totalStops: (json['totalStops'] ?? json['total_orders'] ?? 0) as int,
+      totalOrders: (json['totalOrders'] ?? json['total_orders'] ?? 0) as int,
+      estimatedDuration: (json['estimatedDuration'] ?? json['estimated_duration']) as int?,
+      createdAt: (json['createdAt'] ?? json['created_at']) != null
+          ? DateTime.parse((json['createdAt'] ?? json['created_at']) as String)
+          : DateTime.now(),
+      updatedAt: (json['updatedAt'] ?? json['updated_at']) != null
+          ? DateTime.parse((json['updatedAt'] ?? json['updated_at']) as String)
+          : DateTime.now(),
     );
   }
 

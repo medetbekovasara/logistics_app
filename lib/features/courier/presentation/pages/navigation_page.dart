@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:yandex_mapkit/yandex_mapkit.dart';
-import 'dart:ui' as ui;
-import 'dart:typed_data';
-import 'dart:math';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'dart:math' as math;
 import '../../domain/entities/order.dart';
 import '../../domain/entities/location.dart';
 import '../../../../shared/services/location_service.dart';
+import '../../../../shared/services/routing_service.dart';
+import '../../../../shared/services/cached_tile_provider.dart';
 
 class NavigationPage extends StatefulWidget {
   final Order order;
@@ -22,12 +23,12 @@ class NavigationPage extends StatefulWidget {
 }
 
 class _NavigationPageState extends State<NavigationPage> {
-  late YandexMapController _mapController;
+  final MapController _mapController = MapController();
   final LocationService _locationService = LocationService();
+  final RoutingService _routingService = RoutingService();
+
   Location? _currentLocation;
-  bool _isMapReady = false;
-  List<Point> _routePoints = [];
-  DrivingSession? _drivingSession;
+  RouteResult? _routeResult;
   bool _isLoadingRoute = false;
 
   @override
@@ -68,231 +69,68 @@ class _NavigationPageState extends State<NavigationPage> {
         : widget.order.dropoffLocation;
 
     try {
-      // Создаем запрос на построение маршрута
-      final startPoint = Point(
-        latitude: _currentLocation!.latitude,
-        longitude: _currentLocation!.longitude,
-      );
-      final endPoint = Point(
-        latitude: destination.latitude,
-        longitude: destination.longitude,
+      // Используем OSRM для построения маршрута по дорогам
+      final result = await _routingService.getRoute(
+        start: LatLng(_currentLocation!.latitude, _currentLocation!.longitude),
+        end: LatLng(destination.latitude, destination.longitude),
       );
 
-      // Используем Yandex Driving Router для построения маршрута по дорогам
-      final resultWithSession = await YandexDriving.requestRoutes(
-        points: [
-          RequestPoint(point: startPoint, requestPointType: RequestPointType.wayPoint),
-          RequestPoint(point: endPoint, requestPointType: RequestPointType.wayPoint),
-        ],
-        drivingOptions: const DrivingOptions(
-          routesCount: 1,
-        ),
-      );
-
-      final session = resultWithSession.$1;
-      final result = await resultWithSession.$2;
-
-      _drivingSession = session;
-
-      // Обрабатываем результат
       if (mounted) {
-        if (result.error != null) {
-          debugPrint('Error building route: ${result.error}');
-          // Fallback на прямую линию
-          setState(() {
-            _routePoints = [startPoint, endPoint];
-            _isLoadingRoute = false;
-          });
-        } else if (result.routes != null && result.routes!.isNotEmpty) {
-          final route = result.routes!.first;
-          final geometry = route.geometry;
+        setState(() {
+          _routeResult = result;
+          _isLoadingRoute = false;
+        });
 
-          setState(() {
-            _routePoints = geometry.points;
-            _isLoadingRoute = false;
-          });
-
-          debugPrint('Route built with ${_routePoints.length} points');
+        if (result != null) {
+          debugPrint('Route built with ${result.points.length} points, distance: ${result.distanceKm.toStringAsFixed(2)} km, duration: ${result.durationMinutes.toStringAsFixed(1)} min');
+          _centerOnRoute();
         } else {
-          debugPrint('No routes found');
-          setState(() {
-            _routePoints = [startPoint, endPoint];
-            _isLoadingRoute = false;
-          });
+          debugPrint('Failed to build route with OSRM');
         }
       }
     } catch (e) {
       debugPrint('Exception building route: $e');
-      // Fallback на прямую линию
-      setState(() {
-        _routePoints = [
-          Point(
-            latitude: _currentLocation!.latitude,
-            longitude: _currentLocation!.longitude,
-          ),
-          Point(
-            latitude: destination.latitude,
-            longitude: destination.longitude,
-          ),
-        ];
-        _isLoadingRoute = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoadingRoute = false;
+        });
+      }
     }
-  }
-
-  Future<Uint8List> _createCircleIcon(Color color, {double size = 60}) async {
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-
-    final strokePaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5;
-
-    canvas.drawCircle(Offset(size / 2, size / 2), size / 2 - 4, paint);
-    canvas.drawCircle(Offset(size / 2, size / 2), size / 2 - 4, strokePaint);
-
-    final picture = recorder.endRecording();
-    final img = await picture.toImage(size.toInt(), size.toInt());
-    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
-    return byteData!.buffer.asUint8List();
-  }
-
-  Future<List<MapObject>> _buildMapObjects() async {
-    final mapObjects = <MapObject>[];
-
-    if (_currentLocation == null) return mapObjects;
-
-    // Текущая позиция курьера (темно-синий)
-    final courierIcon = await _createCircleIcon(const Color(0xFF0D47A1));
-    mapObjects.add(
-      PlacemarkMapObject(
-        mapId: const MapObjectId('current_location'),
-        point: Point(
-          latitude: _currentLocation!.latitude,
-          longitude: _currentLocation!.longitude,
-        ),
-        icon: PlacemarkIcon.single(
-          PlacemarkIconStyle(
-            image: BitmapDescriptor.fromBytes(courierIcon),
-            scale: 1.0,
-          ),
-        ),
-      ),
-    );
-
-    // Точка назначения
-    final destination = widget.isPickup
-        ? widget.order.pickupLocation
-        : widget.order.dropoffLocation;
-
-    final destinationColor =
-        widget.isPickup ? const Color(0xFFFF6F00) : const Color(0xFF2E7D32);
-    final destinationIcon = await _createCircleIcon(destinationColor);
-
-    mapObjects.add(
-      PlacemarkMapObject(
-        mapId: const MapObjectId('destination'),
-        point: Point(
-          latitude: destination.latitude,
-          longitude: destination.longitude,
-        ),
-        icon: PlacemarkIcon.single(
-          PlacemarkIconStyle(
-            image: BitmapDescriptor.fromBytes(destinationIcon),
-            scale: 1.0,
-          ),
-        ),
-      ),
-    );
-
-    // Линия маршрута
-    if (_routePoints.isNotEmpty) {
-      mapObjects.add(
-        PolylineMapObject(
-          mapId: const MapObjectId('route'),
-          polyline: Polyline(points: _routePoints),
-          strokeColor: Colors.blue,
-          strokeWidth: 4.0,
-        ),
-      );
-    }
-
-    return mapObjects;
   }
 
   void _centerOnRoute() {
-    if (_routePoints.isEmpty || !_isMapReady) return;
+    if (_routeResult == null || _routeResult!.points.isEmpty) return;
 
-    // Вычисляем границы для всех точек маршрута
-    double minLat = _routePoints[0].latitude;
-    double maxLat = _routePoints[0].latitude;
-    double minLon = _routePoints[0].longitude;
-    double maxLon = _routePoints[0].longitude;
+    final bounds = LatLngBounds.fromPoints(_routeResult!.points);
 
-    for (final point in _routePoints) {
-      if (point.latitude < minLat) minLat = point.latitude;
-      if (point.latitude > maxLat) maxLat = point.latitude;
-      if (point.longitude < minLon) minLon = point.longitude;
-      if (point.longitude > maxLon) maxLon = point.longitude;
-    }
-
-    // Центр карты
-    final centerLat = (minLat + maxLat) / 2;
-    final centerLon = (minLon + maxLon) / 2;
-
-    // Вычисляем подходящий зум
-    final latDiff = maxLat - minLat;
-    final lonDiff = maxLon - minLon;
-    final maxDiff = latDiff > lonDiff ? latDiff : lonDiff;
-
-    double zoom = 15.0;
-    if (maxDiff > 0.1) {
-      zoom = 11.0;
-    } else if (maxDiff > 0.05) {
-      zoom = 12.0;
-    } else if (maxDiff > 0.02) {
-      zoom = 13.0;
-    } else if (maxDiff > 0.01) {
-      zoom = 14.0;
-    }
-
-    _mapController.moveCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: Point(latitude: centerLat, longitude: centerLon),
-          zoom: zoom,
-        ),
-      ),
-      animation: const MapAnimation(
-        type: MapAnimationType.smooth,
-        duration: 0.5,
+    // Добавляем padding для лучшего отображения
+    _mapController.fitCamera(
+      CameraFit.bounds(
+        bounds: bounds,
+        padding: const EdgeInsets.all(50),
       ),
     );
   }
 
-  double _calculateDistance() {
+  double _calculateDirectDistance() {
     if (_currentLocation == null) return 0.0;
 
     final destination = widget.isPickup
         ? widget.order.pickupLocation
         : widget.order.dropoffLocation;
 
-    // Формула Haversine для расчета расстояния
+    // Формула Haversine для расчета прямого расстояния
     const double earthRadius = 6371; // км
 
-    final lat1 = _currentLocation!.latitude * (pi / 180);
-    final lat2 = destination.latitude * (pi / 180);
-    final dLat = (destination.latitude - _currentLocation!.latitude) * (pi / 180);
-    final dLon = (destination.longitude - _currentLocation!.longitude) * (pi / 180);
+    final lat1 = _currentLocation!.latitude * (math.pi / 180);
+    final lat2 = destination.latitude * (math.pi / 180);
+    final dLat = (destination.latitude - _currentLocation!.latitude) * (math.pi / 180);
+    final dLon = (destination.longitude - _currentLocation!.longitude) * (math.pi / 180);
 
-    final a = sin(dLat / 2) * sin(dLat / 2) +
-        cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1) * math.cos(lat2) * math.sin(dLon / 2) * math.sin(dLon / 2);
 
-    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
 
     return earthRadius * c;
   }
@@ -303,170 +141,241 @@ class _NavigationPageState extends State<NavigationPage> {
         ? widget.order.pickupAddress
         : widget.order.dropoffAddress;
 
-    final distance = _calculateDistance();
+    final destinationLocation = widget.isPickup
+        ? widget.order.pickupLocation
+        : widget.order.dropoffLocation;
+
+    // Используем расстояние от маршрута, если доступно
+    final distance = _routeResult?.distanceKm ?? _calculateDirectDistance();
+    final duration = _routeResult?.durationMinutes ?? (distance * 3); // Fallback: ~20км/ч
 
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.isPickup ? 'Навигация к забору' : 'Навигация к доставке'),
+        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
-      body: FutureBuilder<List<MapObject>>(
-        future: _buildMapObjects(),
-        builder: (context, snapshot) {
-          final mapObjects = snapshot.data ?? [];
-
-          return Stack(
+      body: Stack(
+        children: [
+          // Карта с OpenStreetMap
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _currentLocation != null
+                  ? LatLng(_currentLocation!.latitude, _currentLocation!.longitude)
+                  : LatLng(destinationLocation.latitude, destinationLocation.longitude),
+              initialZoom: 14.0,
+              minZoom: 5.0,
+              maxZoom: 18.0,
+            ),
             children: [
-              // Карта
-              YandexMap(
-                onMapCreated: (controller) async {
-                  _mapController = controller;
-                  setState(() => _isMapReady = true);
-
-                  await Future.delayed(const Duration(milliseconds: 300));
-                  _centerOnRoute();
-                },
-                mapObjects: mapObjects,
-                nightModeEnabled: false,
-                rotateGesturesEnabled: true,
-                scrollGesturesEnabled: true,
-                tiltGesturesEnabled: false,
-                zoomGesturesEnabled: true,
+              // CartoDB Positron @2x - высокое разрешение для четкости
+              TileLayer(
+                urlTemplate: 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
+                userAgentPackageName: 'com.example.logistics_courier',
+                maxZoom: 20,
+                minZoom: 8,
+                tileSize: 512, // Увеличенный размер для retina
+                retinaMode: true, // Включаем для четкости
+                keepBuffer: 3,
+                panBuffer: 2,
+                evictErrorTileStrategy: EvictErrorTileStrategy.dispose,
+                // Используем кастомный провайдер с кэшированием
+                tileProvider: CachedTileProvider(),
               ),
 
-              // Информационная панель сверху
-              Positioned(
-                top: 16,
-                left: 16,
-                right: 16,
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+              // Линия маршрута - плавная с закругленными углами
+              if (_routeResult != null && _routeResult!.points.isNotEmpty)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: _routeResult!.points,
+                      strokeWidth: 5.0,
+                      color: const Color(0xFF2196F3),
+                      borderStrokeWidth: 2.0,
+                      borderColor: Colors.white,
+                      useStrokeWidthInMeter: false,
+                      // Плавные закругленные углы на поворотах
+                      strokeCap: StrokeCap.round,
+                      strokeJoin: StrokeJoin.round,
+                    ),
+                  ],
+                ),
+
+              // Маркеры - компактные и элегантные
+              MarkerLayer(
+                markers: [
+                  // Текущая позиция курьера - маленький круг с тенью
+                  if (_currentLocation != null)
+                    Marker(
+                      point: LatLng(_currentLocation!.latitude, _currentLocation!.longitude),
+                      width: 24,
+                      height: 24,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1976D2),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.3),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: widget.isPickup
-                                  ? const Color(0xFFFF6F00)
-                                  : const Color(0xFF2E7D32),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              destination,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                    ),
+
+                  // Точка назначения - компактный маркер
+                  Marker(
+                    point: LatLng(destinationLocation.latitude, destinationLocation.longitude),
+                    width: 24,
+                    height: 24,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: widget.isPickup ? const Color(0xFFFF6F00) : const Color(0xFF388E3C),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.3),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      _isLoadingRoute
-                          ? Row(
-                              children: [
-                                SizedBox(
-                                  width: 12,
-                                  height: 12,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Строим маршрут...',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                const Icon(Icons.navigation, size: 16, color: Colors.grey),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${distance.toStringAsFixed(1)} км',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                const Icon(Icons.access_time, size: 16, color: Colors.grey),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '~${(distance * 3).toStringAsFixed(0)} мин',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-
-              // Кнопка центрирования на маршруте
-              Positioned(
-                top: 120,
-                right: 16,
-                child: FloatingActionButton.small(
-                  onPressed: _centerOnRoute,
-                  backgroundColor: Colors.white,
-                  heroTag: 'center_route',
-                  child: const Icon(Icons.zoom_out_map, color: Colors.blue),
-                ),
-              ),
-
-              // Кнопка обновления локации
-              Positioned(
-                top: 170,
-                right: 16,
-                child: FloatingActionButton.small(
-                  onPressed: () async {
-                    await _getCurrentLocation();
-                    await _buildRoute();
-                    _centerOnRoute();
-                  },
-                  backgroundColor: Colors.white,
-                  heroTag: 'refresh_location',
-                  child: const Icon(Icons.my_location, color: Colors.blue),
-                ),
+                ],
               ),
             ],
-          );
-        },
+          ),
+
+          // Информационная панель сверху
+          Positioned(
+            top: 16,
+            left: 16,
+            right: 16,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: widget.isPickup
+                              ? const Color(0xFFFF6F00)
+                              : const Color(0xFF2E7D32),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          destination,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _isLoadingRoute
+                      ? Row(
+                          children: [
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Строим маршрут...',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            const Icon(Icons.navigation, size: 16, color: Colors.grey),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${distance.toStringAsFixed(1)} км',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            const Icon(Icons.access_time, size: 16, color: Colors.grey),
+                            const SizedBox(width: 4),
+                            Text(
+                              '~${duration.toStringAsFixed(0)} мин',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                ],
+              ),
+            ),
+          ),
+
+          // Кнопка центрирования на маршруте
+          Positioned(
+            top: 120,
+            right: 16,
+            child: FloatingActionButton.small(
+              onPressed: _centerOnRoute,
+              backgroundColor: Colors.white,
+              heroTag: 'center_route',
+              child: const Icon(Icons.zoom_out_map, color: Colors.blue),
+            ),
+          ),
+
+          // Кнопка обновления локации
+          Positioned(
+            top: 170,
+            right: 16,
+            child: FloatingActionButton.small(
+              onPressed: () async {
+                await _getCurrentLocation();
+                await _buildRoute();
+              },
+              backgroundColor: Colors.white,
+              heroTag: 'refresh_location',
+              child: const Icon(Icons.my_location, color: Colors.blue),
+            ),
+          ),
+        ],
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _drivingSession?.cancel();
-    super.dispose();
   }
 }

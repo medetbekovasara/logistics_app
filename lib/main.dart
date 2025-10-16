@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:yandex_mapkit/yandex_mapkit.dart';
 import 'features/courier/presentation/providers/order_provider.dart';
 import 'features/courier/presentation/providers/courier_status_provider.dart';
+import 'features/courier/presentation/providers/pickup_provider.dart';
+import 'features/courier/domain/repositories/routing_repo.dart';
+import 'features/courier/data/repositories/backend_routing_repo.dart';
 import 'features/courier/presentation/pages/home_page.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/auth/presentation/pages/login_page.dart';
@@ -13,11 +15,10 @@ import 'shared/services/storage_service.dart';
 import 'shared/services/auth_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'core/theme/app_theme.dart';
+import 'features/courier/domain/repositories/shift_repo.dart';
+import 'features/courier/data/repositories/in_memory_shift_repo.dart';
 
 void main() {
-  // Initialize Yandex MapKit
-  AndroidYandexMap.useAndroidViewSurface = false;
-
   runApp(const MyApp());
 }
 
@@ -60,6 +61,19 @@ class _MyAppState extends State<MyApp> {
           Provider<AuthService>(
             create: (context) => AuthService(context.read<ApiService>()),
           ),
+          Provider<ShiftRepo>(
+            create: (_) => InMemoryShiftRepo(),
+            dispose: (_, repo) {
+              if (repo is InMemoryShiftRepo) {
+                repo.dispose();
+              }
+            },
+          ),
+          Provider<RoutingRepo>(
+            create: (context) => BackendRoutingRepo(
+              context.read<ApiService>(),
+            ),
+          ),
           // Providers
           ChangeNotifierProvider<AuthProvider>(
             create: (context) => AuthProvider(
@@ -70,6 +84,7 @@ class _MyAppState extends State<MyApp> {
             create: (context) => CourierStatusProvider(
               context.read<ApiService>(),
               context.read<LocationService>(),
+              context.read<ShiftRepo>(),
             ),
           ),
           ChangeNotifierProvider<OrderProvider>(
@@ -77,6 +92,11 @@ class _MyAppState extends State<MyApp> {
               apiService: context.read<ApiService>(),
               locationService: context.read<LocationService>(),
               storageService: context.read<StorageService>(),
+            ),
+          ),
+          ChangeNotifierProvider<PickupProvider>(
+            create: (context) => PickupProvider(
+              context.read<ApiService>(),
             ),
           ),
         ],

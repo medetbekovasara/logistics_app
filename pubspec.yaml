@@ -41,6 +41,8 @@ dependencies:
   # HTTP & API
   http: ^1.2.0
   dio: ^5.4.0
+  dio_cookie_manager: ^3.1.1
+  cookie_jar: ^4.0.8
 
   # Local Storage
   shared_preferences: ^2.2.2
@@ -54,10 +56,13 @@ dependencies:
 
   # Maps
   url_launcher: ^6.2.4
-  yandex_mapkit: ^4.1.0
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  flutter_cache_manager: ^3.3.1
 
   # Image
   image_picker: ^1.0.7
+  mobile_scanner: ^5.1.1
 
   # Utilities
   intl: ^0.19.0

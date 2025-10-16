@@ -3,9 +3,12 @@ import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../domain/entities/order.dart';
 import '../../domain/entities/order_status.dart';
+import '../../domain/entities/scan_action.dart';
 import '../providers/order_provider.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import 'package:intl/intl.dart';
 import 'navigation_page.dart';
+import 'scan_screen.dart';
 
 class OrderDetailPage extends StatefulWidget {
   final Order order;
@@ -17,13 +20,25 @@ class OrderDetailPage extends StatefulWidget {
 }
 
 class _OrderDetailPageState extends State<OrderDetailPage> {
-  final ImagePicker _picker = ImagePicker();
+  late Order _order;
+
+  @override
+  void initState() {
+    super.initState();
+    _order = widget.order;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<OrderProvider>();
+    _order = provider.orders.firstWhere(
+      (o) => o.id == _order.id,
+      orElse: () => _order,
+    );
+
     return Scaffold(
       appBar: AppBar(
-        title: Text('Заказ #${widget.order.id.substring(0, 8)}'),
+        title: Text('Заказ #${_order.id}'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -32,17 +47,15 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           children: [
             _buildStatusCard(),
             const SizedBox(height: 16),
-            _buildPickupSection(),
-            const SizedBox(height: 16),
             _buildDropoffSection(),
             const SizedBox(height: 16),
             _buildTimestampsSection(),
-            if (widget.order.status == OrderStatus.delivered)
+            if (_order.status == OrderStatus.delivered)
               ...[
                 const SizedBox(height: 16),
                 _buildDeliveredInfo(),
               ],
-            if (widget.order.status == OrderStatus.failed)
+            if (_order.status == OrderStatus.failed)
               ...[
                 const SizedBox(height: 16),
                 _buildFailedInfo(),
@@ -70,7 +83,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              widget.order.status.displayName,
+              _order.status.displayName,
               style: const TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -103,14 +116,14 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ],
             ),
             const Divider(height: 24),
-            _buildInfoRow('Адрес', widget.order.pickupAddress),
+            _buildInfoRow('Адрес', _order.pickupAddress),
             _buildInfoRow(
               'Окно времени',
-              '${_formatTime(widget.order.pickupWindowStart)} - ${_formatTime(widget.order.pickupWindowEnd)}',
+              '${_formatTime(_order.pickupWindowStart)} - ${_formatTime(_order.pickupWindowEnd)}',
             ),
-            _buildInfoRow('Контакт', widget.order.pickupContact),
-            if (widget.order.pickupNotes.isNotEmpty)
-              _buildInfoRow('Заметки', widget.order.pickupNotes),
+            _buildInfoRow('Контакт', _order.pickupContact),
+            if (_order.pickupNotes.isNotEmpty)
+              _buildInfoRow('Заметки', _order.pickupNotes),
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
@@ -119,7 +132,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (context) => NavigationPage(
-                        order: widget.order,
+                        order: _order,
                         isPickup: true,
                       ),
                     ),
@@ -161,14 +174,43 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ],
             ),
             const Divider(height: 24),
-            _buildInfoRow('Адрес', widget.order.dropoffAddress),
-            _buildInfoRow(
-              'Окно времени',
-              '${_formatTime(widget.order.dropoffWindowStart)} - ${_formatTime(widget.order.dropoffWindowEnd)}',
-            ),
-            _buildInfoRow('Контакт', widget.order.dropoffContact),
-            if (widget.order.dropoffNotes.isNotEmpty)
-              _buildInfoRow('Заметки входа', widget.order.dropoffNotes),
+            // Адрес доставки
+            _buildInfoRow('Адрес доставки', _order.dropoffAddress),
+            const SizedBox(height: 8),
+
+            // Номер телефона получателя
+            if (_order.recipientPhone != null && _order.recipientPhone!.isNotEmpty)
+              _buildInfoRow('Номер телефона', _order.recipientPhone!)
+            else if (_order.dropoffContact.isNotEmpty)
+              _buildInfoRow('Номер телефона', _order.dropoffContact),
+            const SizedBox(height: 8),
+
+            // Имя получателя
+            if (_order.recipientName != null && _order.recipientName!.isNotEmpty)
+              _buildInfoRow('Имя получателя', _order.recipientName!)
+            else if (_order.dropoffContact.isNotEmpty)
+              _buildInfoRow('Имя получателя', _order.dropoffContact),
+            const SizedBox(height: 8),
+
+            // Поставщик товара (от кого)
+            if (_order.deliveryNotes != null && _order.deliveryNotes!.isNotEmpty)
+              _buildInfoRow('Поставщик товара', _order.deliveryNotes!)
+            else if (_order.dropoffNotes.isNotEmpty)
+              _buildInfoRow('Поставщик товара', _order.dropoffNotes),
+
+            // Дополнительная информация о посылке
+            if (_order.packageDescription != null && _order.packageDescription!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _buildInfoRow('Описание посылки', _order.packageDescription!),
+            ],
+            if (_order.weight != null) ...[
+              const SizedBox(height: 8),
+              _buildInfoRow('Вес', '${_order.weight} кг'),
+            ],
+            if (_order.dimensions != null && _order.dimensions!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _buildInfoRow('Размеры', _order.dimensions!),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
@@ -177,7 +219,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (context) => NavigationPage(
-                        order: widget.order,
+                        order: _order,
                         isPickup: false,
                       ),
                     ),
@@ -213,12 +255,12 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ),
             ),
             const Divider(height: 24),
-            if (widget.order.deliveredAt != null)
+            if (_order.deliveredAt != null)
               _buildInfoRow(
                 'Доставлено',
-                DateFormat('dd.MM.yyyy HH:mm').format(widget.order.deliveredAt!),
+                DateFormat('dd.MM.yyyy HH:mm').format(_order.deliveredAt!),
               ),
-            if (widget.order.deliveryPhotoUrl != null)
+            if (_order.deliveryPhotoUrl != null)
               _buildInfoRow('Фото', 'Прикреплено'),
           ],
         ),
@@ -243,10 +285,10 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ),
             ),
             const Divider(height: 24),
-            if (widget.order.failureReason != null)
-              _buildInfoRow('Причина', widget.order.failureReason!),
-            if (widget.order.failureComment != null)
-              _buildInfoRow('Комментарий', widget.order.failureComment!),
+            if (_order.failureReason != null)
+              _buildInfoRow('Причина', _order.failureReason!),
+            if (_order.failureComment != null)
+              _buildInfoRow('Комментарий', _order.failureComment!),
           ],
         ),
       ),
@@ -278,8 +320,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   }
 
   Widget? _buildActionButtons() {
-    if (widget.order.status == OrderStatus.delivered ||
-        widget.order.status == OrderStatus.failed) {
+    if (_order.status == OrderStatus.delivered || _order.status == OrderStatus.failed) {
       return null;
     }
 
@@ -289,8 +330,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.order.status == OrderStatus.assigned ||
-                widget.order.status == OrderStatus.onWayToPickup)
+            if (_order.status == OrderStatus.assigned || _order.status == OrderStatus.onWayToPickup)
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -306,8 +346,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                   ),
                 ),
               ),
-            if (widget.order.status == OrderStatus.pickedUp ||
-                widget.order.status == OrderStatus.onWayToDropoff)
+            if (_order.status == OrderStatus.pickedUp || _order.status == OrderStatus.onWayToDropoff)
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -343,74 +382,30 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   }
 
   Future<void> _handlePickup() async {
-    // Опционально: сделать фото
-    final photo = await _showPhotoDialog();
-
-    if (!mounted) return;
-
-    final provider = context.read<OrderProvider>();
-    final success = await provider.markAsPickedUp(
-      orderId: widget.order.id,
-      photoUrl: photo,
+    final updatedOrder = await Navigator.of(context).push<Order?>(
+      MaterialPageRoute(
+        builder: (context) => const ScanScreen(action: ScanAction.pickUp),
+      ),
     );
 
-    if (!mounted) return;
+    if (!mounted || updatedOrder == null) return;
 
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Заказ отмечен как забранный. Начинаем навигацию к доставке...')),
-      );
-
-      // Закрываем текущую страницу
-      Navigator.pop(context);
-
-      // Автоматически открываем навигацию к доставке
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => NavigationPage(
-            order: widget.order,
-            isPickup: false,
-          ),
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => NavigationPage(
+          order: updatedOrder,
+          isPickup: false,
         ),
-      );
-    } else if (provider.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(provider.error!), backgroundColor: Colors.red),
-      );
-    }
+      ),
+    );
   }
 
   Future<void> _handleDelivery() async {
-    // Обязательно сделать фото
-    final photo = await _takePhoto();
-
-    if (!mounted) return;
-
-    if (photo == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Требуется фото доставки')),
-      );
-      return;
-    }
-
-    final provider = context.read<OrderProvider>();
-    final success = await provider.markAsDelivered(
-      orderId: widget.order.id,
-      photoUrl: photo,
+    await Navigator.of(context).push<Order?>(
+      MaterialPageRoute(
+        builder: (context) => const ScanScreen(action: ScanAction.deliver),
+      ),
     );
-
-    if (!mounted) return;
-
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Заказ отмечен как доставленный')),
-      );
-      Navigator.pop(context);
-    } else if (provider.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(provider.error!), backgroundColor: Colors.red),
-      );
-    }
   }
 
   Future<void> _handleFailure() async {
@@ -448,8 +443,12 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
 
       if (confirmed == true && mounted) {
         final provider = context.read<OrderProvider>();
+        final authProvider = context.read<AuthProvider>();
+        final courierId = authProvider.currentUser?.id ?? '';
+
         final success = await provider.markAsFailed(
-          orderId: widget.order.id,
+          orderId: _order.id,
+          courierId: courierId,
           reason: result['reason']!,
           comment: result['comment'],
           photoUrl: result['photo'],
@@ -467,50 +466,6 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         }
       }
     }
-  }
-
-  Future<String?> _showPhotoDialog() async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Добавить фото?'),
-        content: const Text('Хотите сделать фото упаковки?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Пропустить'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Сделать фото'),
-          ),
-        ],
-      ),
-    );
-
-    if (result == true) {
-      return await _takePhoto();
-    }
-    return null;
-  }
-
-  Future<String?> _takePhoto() async {
-    try {
-      final XFile? photo = await _picker.pickImage(
-        source: ImageSource.camera,
-        maxWidth: 1920,
-        maxHeight: 1080,
-        imageQuality: 85,
-      );
-
-      if (photo != null) {
-        // TODO: Загрузить фото на сервер и вернуть URL
-        return photo.path;
-      }
-    } catch (e) {
-      debugPrint('Error taking photo: $e');
-    }
-    return null;
   }
 
   String _formatTime(DateTime dateTime) {
@@ -542,12 +497,12 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ],
             ),
             const Divider(height: 24),
-            _buildInfoRow('Создан', _formatDateTime(widget.order.createdAt)),
-            _buildInfoRow('Обновлён', _formatDateTime(widget.order.updatedAt)),
-            if (widget.order.pickedUpAt != null)
-              _buildInfoRow('Забран', _formatDateTime(widget.order.pickedUpAt!)),
-            if (widget.order.deliveredAt != null)
-              _buildInfoRow('Доставлен', _formatDateTime(widget.order.deliveredAt!)),
+            _buildInfoRow('Создан', _formatDateTime(_order.createdAt)),
+            _buildInfoRow('Обновлён', _formatDateTime(_order.updatedAt)),
+            if (_order.pickedUpAt != null)
+              _buildInfoRow('Забран', _formatDateTime(_order.pickedUpAt!)),
+            if (_order.deliveredAt != null)
+              _buildInfoRow('Доставлен', _formatDateTime(_order.deliveredAt!)),
           ],
         ),
       ),

@@ -5,8 +5,16 @@ import '../../domain/entities/courier_status.dart';
 import '../providers/courier_status_provider.dart';
 import 'package:intl/intl.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  bool notificationsEnabled = true;
+  String selectedWorkMode = 'На транспорте';
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +89,105 @@ class ProfilePage extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Личная информация
+              const Text(
+                'Личная информация',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              Card(
+                child: Column(
+                  children: [
+                    _buildInfoTile(
+                      icon: Icons.phone,
+                      label: 'Телефон',
+                      value: '+996555555555',
+                    ),
+                    const Divider(height: 1),
+                    _buildInfoTile(
+                      icon: Icons.email,
+                      label: 'Email',
+                      value: 'aibekbrat@bratland.com',
+                    ),
+                    const Divider(height: 1),
+                    _buildInfoTile(
+                      icon: Icons.location_on,
+                      label: 'Район работы',
+                      value: 'Кызыл Аскер',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Транспорт
+              const Text(
+                'Транспорт',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              Card(
+                child: Column(
+                  children: [
+                    _buildInfoTile(
+                      icon: Icons.directions_car,
+                      label: 'Тип транспорта',
+                      value: 'Автомобиль',
+                    ),
+                    const Divider(height: 1),
+                    _buildInfoTile(
+                      icon: Icons.confirmation_number,
+                      label: 'Гос. номер',
+                      value: '246374674',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Документы
+              const Text(
+                'Документы',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              Card(
+                child: Column(
+                  children: [
+                    _buildInfoTile(
+                      icon: Icons.badge,
+                      label: 'Паспорт',
+                      value: '3743478274878',
+                    ),
+                    const Divider(height: 1),
+                    _buildInfoTile(
+                      icon: Icons.credit_card,
+                      label: 'ID номер',
+                      value: '347384787',
+                    ),
+                    const Divider(height: 1),
+                    _buildInfoTile(
+                      icon: Icons.drive_eta,
+                      label: 'Вод. удостоверение',
+                      value: '844893478347',
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
@@ -297,9 +404,19 @@ class ProfilePage extends StatelessWidget {
                       leading: const Icon(Icons.notifications),
                       title: const Text('Уведомления'),
                       trailing: Switch(
-                        value: true,
+                        value: notificationsEnabled,
                         onChanged: (value) {
-                          // TODO: Implement
+                          setState(() {
+                            notificationsEnabled = value;
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(value
+                                  ? 'Уведомления включены'
+                                  : 'Уведомления выключены'),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
                         },
                       ),
                     ),
@@ -307,29 +424,107 @@ class ProfilePage extends StatelessWidget {
                     ListTile(
                       leading: const Icon(Icons.directions_car),
                       title: const Text('Режим работы'),
-                      subtitle: const Text('На транспорте'),
+                      subtitle: Text(selectedWorkMode),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () {
-                        // TODO: Implement
+                        _showWorkModeDialog();
                       },
                     ),
                     const Divider(height: 1),
                     ListTile(
-                      leading: const Icon(Icons.language),
-                      title: const Text('Язык'),
-                      subtitle: const Text('Русский'),
+                      leading: const Icon(Icons.help_outline),
+                      title: const Text('Помощь и поддержка'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () {
-                        // TODO: Implement
+                        _showHelpDialog();
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: const Text('О приложении'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        _showAboutDialog();
                       },
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Кнопка выхода
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Выйти из аккаунта?'),
+                        content: const Text('Вы действительно хотите выйти?'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, false),
+                            child: const Text('Отмена'),
+                          ),
+                          ElevatedButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.red,
+                            ),
+                            child: const Text('Выйти'),
+                          ),
+                        ],
+                      ),
+                    );
+
+                    if (confirm == true && mounted) {
+                      await authProvider.logout();
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                  ),
+                  child: const Text(
+                    'Выйти из аккаунта',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildInfoTile({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: Colors.blue),
+      title: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          color: Colors.grey.shade600,
+        ),
+      ),
+      subtitle: Text(
+        value,
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+          color: Colors.black87,
+        ),
+      ),
     );
   }
 
@@ -366,5 +561,136 @@ class ProfilePage extends StatelessWidget {
     final hours = duration.inHours;
     final minutes = duration.inMinutes.remainder(60);
     return '$hoursч $minutesм';
+  }
+
+  void _showWorkModeDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Режим работы'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RadioListTile<String>(
+              title: const Text('На транспорте'),
+              value: 'На транспорте',
+              groupValue: selectedWorkMode,
+              onChanged: (value) {
+                setState(() {
+                  selectedWorkMode = value!;
+                });
+                Navigator.pop(context);
+              },
+            ),
+            RadioListTile<String>(
+              title: const Text('На мопеде'),
+              value: 'На мопеде',
+              groupValue: selectedWorkMode,
+              onChanged: (value) {
+                setState(() {
+                  selectedWorkMode = value!;
+                });
+                Navigator.pop(context);
+              },
+            ),
+            RadioListTile<String>(
+              title: const Text('На велосипеде'),
+              value: 'На велосипеде',
+              groupValue: selectedWorkMode,
+              onChanged: (value) {
+                setState(() {
+                  selectedWorkMode = value!;
+                });
+                Navigator.pop(context);
+              },
+            ),
+            RadioListTile<String>(
+              title: const Text('Пешком'),
+              value: 'Пешком',
+              groupValue: selectedWorkMode,
+              onChanged: (value) {
+                setState(() {
+                  selectedWorkMode = value!;
+                });
+                Navigator.pop(context);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showHelpDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Помощь и поддержка'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Контакты службы поддержки:'),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(Icons.phone, size: 20),
+                const SizedBox(width: 8),
+                Text('+996 555 123 456'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(Icons.email, size: 20),
+                const SizedBox(width: 8),
+                Text('support@logistics.kg'),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAboutDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('О приложении'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Logistics Courier',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text('Версия: 1.0.0'),
+            const SizedBox(height: 16),
+            Text(
+              'Приложение для курьеров службы доставки',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
   }
 }

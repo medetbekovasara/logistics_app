@@ -1,0 +1,225 @@
+{
+  "app": {
+    "brand": "Логистика",
+    "title": "Админ-панель логистики"
+  },
+  "common": {
+    "loading": "Загрузка...",
+    "search": "Поиск",
+    "searchPlaceholder": "Поиск",
+    "update": "Обновить",
+    "close": "Закрыть",
+    "edit": "Редактировать",
+    "delete": "Удалить",
+    "confirmDelete": "Вы уверены, что хотите удалить?",
+    "cancel": "Отмена",
+    "save": "Сохранить",
+    "apply": "Применить",
+    "noData": "Нет данных",
+    "optional": "Необязательно",
+    "id": "№",
+    "status": "Статус",
+    "weight": "Вес",
+    "pickup": "Пункт забора",
+    "delivery": "Пункт доставки",
+    "contact": "Контакт",
+    "documents": "Документы",
+    "notAvailable": "Нет данных",
+    "testAccess": "Тестовый доступ",
+    "username": "Имя пользователя",
+    "password": "Пароль",
+    "copy": "Копировать",
+    "actions": "Действия"
+  },
+  "nav": {
+    "dashboard": "Панель",
+    "orders": "Заказы",
+    "inTransit": "В работе",
+    "couriers": "Курьеры",
+    "issues": "Проблемы",
+    "logout": "Выйти",
+    "role.admin": "Администратор",
+    "role.user": "Пользователь"
+  },
+  "auth": {
+    "welcome": "Админ-панель логистики",
+    "subtitle": "Управление доставками и курьерами",
+    "login": "Войти",
+    "error": "Неверный логин или пароль"
+  },
+  "dashboard": {
+    "title": "KPI доставки",
+    "subtitle": "Ключевые метрики эффективности и активность курьеров",
+    "period.today": "Сегодня",
+    "period.week": "Неделя",
+    "period.month": "Месяц",
+    "kpi.created": "Создано",
+    "kpi.pickup": "В заборе",
+    "kpi.inTransit": "В пути",
+    "kpi.delivered": "Доставлено",
+    "kpi.cancelled": "Отменено",
+    "kpi.avgEta": "Средний ETA",
+    "kpi.sla": "% SLA",
+    "kpi.noData": "Нет данных для периода",
+    "units": {
+      "minute": "мин"
+    },
+    "timeline.title": "Динамика заказов",
+    "timeline.subtitle": "Создание, доставка и отмены по выбранному периоду",
+    "timeline.empty": "Недостаточно данных для построения графика",
+    "timeline.label": "Отрезок",
+    "table.deliveries": "Топ-5 по доставкам",
+    "table.sla": "Топ-5 по SLA",
+    "table.empty": "Нет данных"
+  },
+  "orders": {
+    "title": "Отслеживание заказов",
+    "subtitle": "Управление активными заказами и статусами доставки",
+    "searchPlaceholder": "Поиск заказа...",
+    "filter.all": "Все",
+    "filter.inTransit": "В пути",
+    "filter.delivered": "Доставлено",
+    "emptyListTitle": "Нет заказов",
+    "emptyListSubtitle": "Попробуйте изменить фильтры",
+    "add": "Добавить заказ",
+    "details": {
+      "noSelection": "Выберите заказ, чтобы увидеть детали",
+      "id": "№ заказа",
+      "tabs.info": "Информация",
+      "tabs.tracking": "Отслеживание",
+      "tabs.docs": "Документы",
+    "tracking.pickup": "Забор",
+    "tracking.onWay": "В пути",
+    "tracking.delivered": "Доставка",
+    "tracking.waiting": "Ожидает",
+    "tracking.waitingDelivery": "Ожидается",
+      "info.title": "Информация о заказе",
+      "info.weight": "Вес",
+      "info.pickupContact": "Контакт на заборе",
+      "info.deliveryContact": "Контакт на доставке",
+      "docs.title": "Документы",
+      "docs.empty": "Документы отсутствуют"
+    },
+    "snackbar": {
+      "loadError": "Ошибка загрузки заказов",
+      "idCopied": "ID скопирован в буфер обмена",
+      "editWip": "Функция редактирования в разработке",
+      "addWip": "Функция добавления заказа в разработке",
+      "assignSuccess": "Курьер назначен",
+      "assignError": "Не удалось назначить курьера",
+      "deleteSuccess": "Заказ удалён",
+      "deleteError": "Не удалось удалить заказ"
+    },
+    "prompts": {
+      "enterCourierId": "Введите ID курьера",
+      "confirmDelete": "Вы уверены, что хотите удалить заказ #{id}?"
+    },
+    "loading": "Загрузка заказов...",
+    "weightUnit": "кг"
+  },
+  "loadCard": {
+    "pickupAddress": "Адрес забора",
+    "deliveryAddress": "Адрес доставки",
+    "customer": "Клиент"
+  },
+  "status": {
+    "pending": "Ожидает",
+    "upcoming": "Предстоящий",
+    "assigned": "Назначен",
+    "pickedUp": "Забран",
+    "inTransit": "В пути",
+    "delivered": "Доставлен",
+    "cancelled": "Отменён",
+    "delayed": "Задержан",
+    "free": "Свободен",
+    "delivering": "Доставляет",
+    "offline": "Оффлайн"
+  },
+  "couriers": {
+    "title": "Курьеры",
+    "subtitle": "Управление курьерами и их статусами",
+    "searchPlaceholder": "Поиск курьеров...",
+    "rating": "Рейтинг",
+    "deliveries": "Доставок",
+    "today": "Сегодня",
+    "week": "Неделя",
+    "month": "Месяц",
+    "todayDeliveries": "За сегодня",
+    "weekDeliveries": "За неделю",
+    "monthDeliveries": "За месяц",
+    "distance": "Дистанция",
+    "lastLocation": "Последнее местоположение",
+    "profiles": {
+      "info": "Информация",
+      "statistics": "Статистика",
+      "documents": "Документы",
+      "passport": "Паспорт",
+      "license": "Водительское удостоверение",
+      "insurance": "Страховка",
+      "vehicle": "Транспорт"
+    }
+  },
+  "issues": {
+    "title": "Проблемы",
+    "subtitle": "Управление проблемами и инцидентами",
+    "searchPlaceholder": "Поиск проблем...",
+    "add": "Добавить проблему",
+    "dialog": {
+      "title": "Новая проблема",
+      "save": "Создать",
+      "cancel": "Отмена",
+      "fields": {
+        "title": "Название",
+        "description": "Описание",
+        "priority": "Приоритет",
+        "type": "Тип",
+        "orderId": "Номер заказа"
+      }
+    },
+    "priority": {
+      "all": "Все",
+      "critical": "Критичная",
+      "high": "Высокая",
+      "medium": "Средняя",
+      "low": "Низкая"
+    },
+    "status": {
+      "all": "Все",
+      "open": "Открыта",
+      "inProgress": "В работе",
+      "resolved": "Решена"
+    },
+    "type": {
+      "delivery": "Доставка",
+      "damage": "Повреждение",
+      "address": "Адрес",
+      "courier": "Курьер",
+      "payment": "Оплата",
+      "other": "Другое"
+    }
+  },
+  "inTransit": {
+    "title": "Мониторинг доставки",
+    "subtitle": "Контроль прогресса активных доставок в режиме реального времени",
+    "progress": "Прогресс доставки",
+    "deliveredCount": "{delivered} доставлено из {total} активных заказов",
+    "assigned": "Назначено",
+    "pickup": "В заборе",
+    "inTransit": "В пути",
+    "delivered": "Доставлено",
+    "refresh": "Обновить",
+    "error": "Не удалось загрузить данные. Попробуйте позже."
+  },
+  "ordersMap": {
+    "singleTitle": "Заказ #{id}",
+    "singleStatus": "Статус: {status}",
+    "assignCourier": "Назначить курьера",
+    "deleteOrder": "Удалить",
+    "openOrder": "Открыть",
+    "listTitle": "Заказы ({count})",
+    "assignShort": "Назначить",
+    "deleteShort": "Удалить",
+    "openShort": "Открыть",
+    "noAddress": "Адрес не указан"
+  }
+}

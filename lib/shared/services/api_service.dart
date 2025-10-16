@@ -1,11 +1,15 @@
 import 'package:dio/dio.dart';
+import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/foundation.dart';
 import '../../core/constants/api_constants.dart';
 
 class ApiService {
   late final Dio _dio;
+  late final CookieJar _cookieJar;
 
   ApiService() {
+    _cookieJar = CookieJar();
     _dio = Dio(
       BaseOptions(
         baseUrl: ApiConstants.baseUrl,
@@ -16,6 +20,9 @@ class ApiService {
         },
       ),
     );
+
+    // Add cookie manager to persist session cookies
+    _dio.interceptors.add(CookieManager(_cookieJar));
 
     _dio.interceptors.add(
       InterceptorsWrapper(
